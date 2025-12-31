@@ -1,0 +1,1553 @@
+\section{Chapter 7 - CUDA (Compute Unified Device Architecture)}
+
+\subsection{Basic CUDA Program Structure}
+\textbf{Key Concept:} CUDA programs consist of code that runs on the host (CPU) and code that runs on the device (GPU). This heterogeneous computing model is fundamental to GPU programming.
+
+\subsubsection{Main Function Components}
+\begin{itemize}
+  \item \texttt{cudaSetDevice(0)} - Selects which GPU to use (0 is the first GPU)
+  \item Kernel invocation syntax: \texttt{kernel\_name<<<blocks, threads>>>()}
+  \item \texttt{cudaDeviceSynchronize()} - Ensures host waits for device operations to complete
+\end{itemize}
+
+\subsection{Function Qualifiers}
+
+\begin{itemize}
+  \item \textbf{\texttt{\_\_global\_\_}} - Functions that:
+    \begin{itemize}
+      \item Are called from the host
+      \item Execute on the device (GPU)
+      \item Must return \texttt{void}
+    \end{itemize}
+  
+  \item \textbf{\texttt{\_\_host\_\_}} - Functions that:
+    \begin{itemize}
+      \item Are called from the host
+      \item Execute on the host
+      \item Implicitly defined for all traditional CPU functions
+    \end{itemize}
+  
+  \item \textbf{\texttt{\_\_device\_\_}} - Functions that:
+    \begin{itemize}
+      \item Are called from the device
+      \item Execute on the device
+    \end{itemize}
+    
+  \item \textbf{Combined qualifiers}: \texttt{\_\_host\_\_} and \texttt{\_\_device\_\_} can be combined to compile code for both CPU and GPU
+  
+  \item \textbf{Inlining qualifiers}: \texttt{\_\_noinline\_\_} and \texttt{\_\_forceinline\_\_} for controlling inlining behavior
+\end{itemize}
+
+\subsection{Thread Organization}
+\textbf{Thread Hierarchy:} CUDA organizes threads in a hierarchical structure. Threads are grouped into blocks, and blocks are organized into a grid. This organization allows for massive parallelism while maintaining manageable hardware scheduling.
+
+\subsubsection{Thread Identification}
+\begin{itemize}
+  \item \texttt{threadIdx.x} - Thread ID within a block (0 to blockDim.x-1)
+  \item \texttt{blockIdx.x} - Block ID within the grid
+  \item \texttt{blockDim.x} - Number of threads per block
+  \item Global thread ID calculation: \texttt{thid = blockIdx.x * blockDim.x + threadIdx.x}
+\end{itemize}
+
+\subsection{Warps}
+\textbf{Warp Concept (IMPORTANT):} A warp is a group of 32 consecutive threads within a thread block. Threads in a warp execute in SIMT fashion with operations executing synchronously. Print statements are serialized within a warp, while different warps may execute in any order relative to each other.
+
+\subsubsection{Warp Behavior Example}
+When using printf in a kernel:
+\begin{itemize}
+  \item With 4 threads in a block (all in one warp), print statements appear in order
+  \item With 512 threads (16 warps), prints appear in batches of 32 consecutive thread IDs
+  \item The order of these batches may be shuffled as different warps execute independently
+\end{itemize}
+
+\subsection{Performance Considerations}
+
+\begin{itemize}
+  \item The distribution of threads across blocks can significantly impact performance
+  \item Different configurations (e.g., 1 block × 4 threads vs. 2 blocks × 2 threads) may produce the same logical result but with different performance characteristics
+  \item Thread block size should typically be a multiple of the warp size (32)
+\end{itemize}
+
+\subsection{Hardware Architecture of CUDA-Enabled GPUs}
+\textbf{Hardware Understanding (IMPORTANT):} Understanding the GPU hardware architecture is critical for writing efficient CUDA code. The relationship between logical CUDA constructs and physical hardware determines performance characteristics.
+
+\subsubsection{Interconnection Between Host and Device}
+
+\begin{itemize}
+  \item \textbf{Physical Connection:} CUDA-capable GPUs connect to servers/workstations via dedicated slots on the mainboard
+  
+  \item \textbf{PCIe v3 Bus:} 
+    \begin{itemize}
+      \item Provides up to 16 GB/s bandwidth
+      \item Often the main bottleneck in CUDA applications
+    \end{itemize}
+    
+  \item \textbf{NVLink:} 
+    \begin{itemize}
+      \item NVIDIA's advanced interconnect technology
+      \item Provides up to 80 GB/s peak bandwidth
+      \item Enables efficient communication between host and device or between multiple devices
+    \end{itemize}
+    
+  \item \textbf{Separate Memory Spaces:}
+    \begin{itemize}
+      \item Host memory (RAM) and device memory (VRAM) are physically separated
+      \item Memory must be allocated independently on both platforms
+      \item Data must be explicitly transferred between host and device
+      \item Data on host cannot be directly accessed from device and vice versa
+    \end{itemize}
+\end{itemize}
+
+\subsubsection{Video Memory and Peak Bandwidth}
+\textbf{Memory Bandwidth (CRITICAL):} GPU memory bandwidth is much higher than CPU memory bandwidth, but it can still be a performance bottleneck. Modern GPUs have memory bandwidth ranging from 300GB/s to 900GB/s, which while impressive, can still limit performance of memory-bound kernels.
+
+\begin{itemize}
+  \item \textbf{High-Speed Memory:}
+    \begin{itemize}
+      \item Pascal-based Titan X: 12 GB of GDDR5X DRAM with up to 480 GB/s bandwidth
+      \item Tesla P100/V100: HBM2 stacked memory with up to 720-900 GB/s bandwidth
+      \item Modern CPUs (Xeon workstations): Less than 100 GB/s memory bandwidth
+    \end{itemize}
+    
+  \item \textbf{Memory Hierarchy Considerations:}
+    \begin{itemize}
+      \item Despite high bandwidth, memory access patterns still critical for performance
+      \item Global memory accesses are expensive compared to compute operations
+    \end{itemize}
+    
+  \item \textbf{Compute-to-Global-Memory-Access (CGMA) Ratio:}
+    \begin{itemize}
+      \item Example: Incrementing FP32 values requires 8 bytes of memory access (4 read + 4 write) for 1 FLOP
+      \item Results in CGMA ratio of 1 FLOP/8 bytes
+      \item With 1 TB/s memory bandwidth, this limits performance to 125 GFLOP/s
+      \item That's only ~1\% of the 11 TFLOP/s peak performance of a Tesla P100
+    \end{itemize}
+\end{itemize}
+
+\subsubsection{Organization of Computational Resources}
+
+\paragraph{Hierarchical Architecture}
+Modern GPUs contain thousands of processing units (cores) organized in a hierarchical structure. Unlike CPUs with few complex cores, GPUs have many lightweight cores with limited instruction sets. This design maximizes parallel throughput at the expense of individual thread performance. Understanding this hierarchy is critical for optimizing CUDA applications.
+
+\paragraph{Graphics Processing Clusters (GPCs) and Streaming Multiprocessors (SMs)}
+The GPU hardware is organized as a tree-like hierarchy:
+\begin{itemize}
+  \item At the top level are Graphics Processing Clusters (GPCs)
+  \item Each GPC contains multiple Streaming Multiprocessors (SMs)
+  \item SMs contain the actual execution units (CUDA cores)
+\end{itemize}
+
+GPCs are hardware-specific with no direct correspondence in CUDA programming. SMs are the fundamental computation units that execute thread blocks:
+\begin{itemize}
+  \item One or more thread blocks can run simultaneously on a single SM
+  \item The number of concurrent blocks per SM depends on resource requirements (registers, shared memory)
+  \item Blocks are scheduled onto SMs without programmer control
+  \item There is no guaranteed execution order for blocks
+\end{itemize}
+
+\paragraph{Thread Block Organization}
+CUDA allows blocks to be organized in 1D, 2D, or 3D grids:
+\begin{itemize}
+  \item 1D grids use a simple integer index
+  \item 2D/3D grids use \texttt{dim3} structs for dimensions
+  \item Grid dimensions accessible via \texttt{gridDim.x}, \texttt{gridDim.y}, \texttt{gridDim.z}
+\end{itemize}
+
+Multi-dimensional organization is convenient for spatial data like images:
+\begin{itemize}
+  \item Example: Image processing can assign a 2D block to each tile with coordinates \texttt{(blockIdx.x, blockIdx.y)}
+\end{itemize}
+
+\textbf{Critical limitation}: Different thread blocks cannot synchronize with each other during kernel execution:
+\begin{itemize}
+  \item No device-wide barrier exists within a single kernel (prior to CUDA 9)
+  \item Inter-block dependencies require multiple kernel launches
+  \item This design choice enables transparent scaling across GPUs with different numbers of SMs
+  \item Global synchronization is expensive and doesn't scale well with thousands of threads
+\end{itemize}
+
+\paragraph{Warps: The Execution Units}
+Each SM contains multiple execution units:
+\begin{itemize}
+  \item Single-precision (FP32) compute units
+  \item Double-precision (FP64) compute units
+  \item Load/Store units (LDST) for memory operations
+  \item Special Function Units (SFU) for transcendental functions
+\end{itemize}
+
+CUDA threads are executed in groups called \textbf{warps}:
+\begin{itemize}
+  \item A warp consists of 32 consecutive threads within a block
+  \item All threads in a warp execute the same instruction at the same time (lock-step execution)
+  \item This execution model is called Single Instruction, Multiple Thread (SIMT)
+\end{itemize}
+
+\paragraph{SIMT: Single Instruction, Multiple Thread}
+SIMT (Single Instruction, Multiple Thread) is NVIDIA's parallel execution model that powers CUDA. In the SIMT model:
+
+\begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+  \item A single instruction is executed by multiple independent threads in parallel
+  \item Each thread has its own instruction address counter and register state
+  \item Threads execute independently but are grouped into warps for hardware execution
+  \item When threads in a warp take different execution paths (branch divergence), the hardware executes each path serially, disabling threads that don't take that path
+  \item After all paths complete, threads reconverge at the next common instruction
+  \item SIMT is more flexible than SIMD because:
+    \begin{itemize}\setlength{\itemsep}{0pt}
+      \item Individual threads can take different execution paths
+      \item Threads can access arbitrary memory addresses (non-contiguous)
+      \item Divergent branches are handled automatically by hardware
+      \item Synchronization is possible within a warp or block (using barriers)
+    \end{itemize}
+  \item The cost of this flexibility is reduced efficiency when:
+    \begin{itemize}\setlength{\itemsep}{0pt}
+      \item Threads within a warp take different execution paths
+      \item Memory accesses within a warp are not coalesced (not accessing adjacent locations)
+    \end{itemize}
+  \item SIMT allows for more natural programming compared to SIMD, as developers can write code for a single thread and the hardware handles parallelization
+\end{itemize}
+
+\paragraph{Register Files and Warp Scheduling}
+Each SM contains a large number of registers for thread state:
+\begin{itemize}
+  \item These registers enable rapid context switching between warps
+  \item When one warp stalls (e.g., waiting for memory), the scheduler can switch to another warp
+  \item This mechanism effectively hides memory latency through computation
+  \item No registers need to be saved/restored during warp switches (unlike CPU context switches)
+\end{itemize}
+
+Warp scheduling properties (through CUDA 8):
+\begin{itemize}
+  \item All threads within a warp execute simultaneously
+  \item Execution order of warps is not guaranteed
+  \item All warps and blocks finish execution before kernel termination
+\end{itemize}
+
+On-chip resources:
+\begin{itemize}
+  \item Fast shared memory for inter-thread communication (typically 64KB per SM)
+  \item L1 cache for improving memory access patterns
+  \item Limited compared to CPU caches, requiring careful management
+\end{itemize}
+
+\paragraph{Programming Implications}
+GPU programming requires fine-grained parallelism:
+\begin{itemize}
+  \item Thousands of threads rather than tens of threads on CPUs
+  \item Each thread typically performs a small amount of work
+\end{itemize}
+
+Effective CUDA programming requires:
+\begin{itemize}
+  \item Minimizing branch divergence within warps
+  \item Organizing data for coalesced memory access (consecutive threads access consecutive memory)
+  \item Utilizing shared memory for frequently accessed data
+  \item Ensuring sufficient parallelism to hide memory latency
+  \item Designing algorithms to work without inter-block synchronization
+\end{itemize}
+
+Understanding hardware constraints leads to better optimization:
+\begin{itemize}
+  \item The ratio of FP32 to FP64 units affects performance of double-precision code
+  \item Register usage affects how many blocks can run concurrently on an SM
+  \item Memory bandwidth limitations necessitate computation-heavy kernels
+\end{itemize}
+
+
+
+\subsection{Memory Access Patterns and Eigenfaces Application}
+
+This section explores practical CUDA programming through an implementation of Principal Component Analysis (PCA) on a dataset of celebrity faces. PCA is a dimensional reduction technique with applications in image compression, feature extraction, and data visualization.
+
+\subsubsection{Problem Description}
+
+The example processes the CelebA dataset of 202,599 aligned celebrity face images:
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Original images: 178 × 218 pixels RGB, converted to grayscale
+  \item Downsampled to 45 × 55 pixels for demonstration
+  \item Total memory required: (45 × 55) × sizeof(float) × 202,599 > 1.8 GB
+\end{itemize}
+
+Each image is treated as a flattened vector \(v^{(i)} \in \mathbb{R}^n\) where \(n = 45 \cdot 55 = 2475\). The data matrix \(D\) stores all images as rows: \(D = (v^{(0)}, v^{(1)}, \ldots, v^{(m-1)}) \in \mathbb{R}^{m \times n}\).
+
+The first step is computing the mean face \(\mu\) by averaging all images pixel by pixel:
+\begin{equation}
+\mu_j = \frac{1}{m}\sum_{i=0}^{m-1} v_j^{(i)} \text{ for all } j \in \{0,\ldots,n-1\}
+\end{equation}
+
+\subsubsection{Key CUDA Commands}
+
+\paragraph{Memory Management}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \texttt{cudaMallocHost(\&pointer, size)}: Allocates pinned host memory
+  \item \texttt{cudaMalloc(\&pointer, size)}: Allocates memory on the GPU
+  \item \texttt{cudaMemcpy(dst, src, size, direction)}: Copies memory between host and device
+    \begin{itemize}
+      \item \texttt{cudaMemcpyHostToDevice}: Copies from host to device
+      \item \texttt{cudaMemcpyDeviceToHost}: Copies from device to host
+    \end{itemize}
+  \item \texttt{cudaMemset(pointer, value, size)}: Sets device memory to a value
+  \item \texttt{cudaFreeHost(pointer)}: Frees pinned host memory
+  \item \texttt{cudaFree(pointer)}: Frees device memory
+\end{itemize}
+
+\paragraph{Kernel Execution}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \texttt{kernel<<<blocks, threads>>>(...args)}: Launches a kernel with specified grid
+  \item \texttt{SDIV(x,y)}: Safe division formula to calculate grid size: \(\lceil \frac{x+y-1}{y} \rceil\)
+  \item \texttt{\_\_global\_\_}: Function qualifier for kernels executable on device, callable from host
+\end{itemize}
+
+\paragraph{Error Handling}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \texttt{CUERR}: Macro to check for CUDA errors (defined in helper file)
+  \item Critical for detecting silent failures in CUDA operations
+\end{itemize}
+
+\subsubsection{Implementation Example: Computing the Mean Face}
+
+\begin{lstlisting}[caption=Kernel definition for mean computation, label=lst:mean_kernel]
+template <
+  typename index_t,   // data type for indices
+  typename value_t>   // data type for values
+__global__             // executed on device, called from host
+void compute_mean_kernel(
+  value_t * Data,      // device pointer to data matrix
+  value_t * Mean,      // device pointer to mean vector
+  index_t num_entries, // number of images (m)
+  index_t num_features) // number of pixels (n)
+{
+  // compute global thread identifier
+  const auto thid = blockDim.x*blockIdx.x + threadIdx.x;
+  
+  // prevent memory access violations
+  if (thid < num_features) {
+    
+    // accumulate in a fast register, not in slow global memory
+    value_t accum = 0;
+    
+    // each thread handles one pixel across all images
+    for (index_t entry = 0; entry < num_entries; entry++)
+      accum += Data[entry*num_features+thid];
+    
+    // write the result once to global memory
+    Mean[thid] = accum/num_entries;
+  }
+}
+\end{lstlisting}
+
+The main function implements the workflow:
+
+\begin{lstlisting}[caption=Main function for mean face computation, label=lst:mean_main]
+int main (int argc, char * argv[]) {
+  // select GPU device 0
+  cudaSetDevice(0);
+  
+  // dataset dimensions
+  constexpr uint64_t imgs = 202599, rows = 55, cols = 45;
+  
+  // host memory allocation (pinned for faster transfers)
+  float * data = nullptr, * mean = nullptr;
+  cudaMallocHost(&data, sizeof(float)*imgs*rows*cols); CUERR
+  cudaMallocHost(&mean, sizeof(float)*rows*cols); CUERR
+  
+  // device memory allocation
+  float * Data = nullptr, * Mean = nullptr;
+  cudaMalloc(&Data, sizeof(float)*imgs*rows*cols); CUERR
+  cudaMalloc(&Mean, sizeof(float)*rows*cols); CUERR
+  
+  // load data from disk to host memory
+  load_binary(data, imgs*rows*cols, "./data/celebA_gray_lowres.202599_55_45_32.bin");
+  
+  // copy data from host to device
+  cudaMemcpy(Data, data, sizeof(float)*imgs*rows*cols,
+             cudaMemcpyHostToDevice); CUERR
+  
+  // initialize Mean with zeros (important safety practice)
+  cudaMemset(Mean, 0, sizeof(float)*rows*cols); CUERR
+  
+  // launch kernel with one thread per pixel
+  compute_mean_kernel<<<SDIV(rows*cols, 32), 32>>>
+    (Data, Mean, imgs, rows*cols); CUERR
+  
+  // copy results back to host
+  cudaMemcpy(mean, Mean, sizeof(float)*rows*cols,
+             cudaMemcpyDeviceToHost); CUERR
+  
+  // save result as bitmap
+  dump_bitmap(mean, rows, cols, "./imgs/celebA_mean.bmp");
+  
+  // free memory
+  cudaFreeHost(data); CUERR
+  cudaFreeHost(mean); CUERR
+  cudaFree(Data); CUERR
+  cudaFree(Mean); CUERR
+}
+\end{lstlisting}
+
+\subsubsection{Key Concepts Illustrated}
+
+\paragraph{Memory Allocation Patterns}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Host memory is allocated with \texttt{cudaMallocHost} for pinned memory (faster transfers)
+  \item Device memory is allocated with \texttt{cudaMalloc}
+  \item Convention: capitalized variables (\texttt{Data}, \texttt{Mean}) for device pointers
+  \item Always check allocation success with \texttt{CUERR}
+\end{itemize}
+
+\paragraph{Data Transfer}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Data flows: Disk → Host → Device → Host → Disk
+  \item \texttt{cudaMemcpy} handles host-device transfers with direction parameter
+  \item \texttt{cudaMemset} initializes device memory (prevents reading stale data)
+  \item Implicit synchronization: \texttt{cudaMemcpy} waits for previous kernels to complete
+\end{itemize}
+
+\paragraph{Parallelization Strategy}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item One thread per pixel (feature) for maximum parallelism
+  \item Each thread computes one element of the mean vector
+  \item Thread organization: 32 threads per block (warp size)
+  \item Number of blocks: \texttt{SDIV(rows*cols, 32)} ensures sufficient threads
+\end{itemize}
+
+\paragraph{Memory Access Pattern}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Thread \texttt{thid} accesses Data[entry*num\_features+thid] for each entry
+  \item This creates a strided access pattern across the dataset
+  \item Accumulation in registers (\texttt{accum}) minimizes global memory writes
+\end{itemize}
+
+\paragraph{Performance Considerations}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Reading from disk: \~13 seconds (≈150 MB/s)
+  \item Host-to-device transfer: \~170 ms (≈11 GB/s)
+  \item Kernel execution: \~9 ms (≈208 GB/s effective memory bandwidth, ≈52 GFlop/s)
+  \item Device-to-host transfer: negligible for small mean vector
+  \item Writing to disk: ~156 ms
+\end{itemize}
+
+\paragraph{Limitations}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Utilizes only ~50\% of theoretical memory bandwidth
+  \item Achieves only ~0.5\% of peak computational performance
+  \item Not enough threads to fully utilize GPU (only 2475 vs. 3584 cores)
+  \item Memory transfers dominate execution time
+\end{itemize}
+
+\paragraph{Synchronization}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Explicit \texttt{cudaDeviceSynchronize()} not needed before \texttt{cudaMemcpy}
+  \item \texttt{cudaMemcpy} provides implicit synchronization
+  \item Other operations with implicit synchronization:
+    \begin{itemize}
+      \item \texttt{cudaMalloc}/\texttt{cudaFree}
+      \item \texttt{cudaMemset}
+      \item \texttt{cudaDeviceSetCacheConfig}
+    \end{itemize}
+\end{itemize}
+
+\paragraph{Best Practices}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Always check return values (use \texttt{CUERR} after CUDA calls)
+  \item Initialize results with \texttt{cudaMemset} to avoid reading stale data
+  \item Free all allocated memory to prevent leaks
+  \item Consider compute-to-memory access ratio for performance
+  \item Use as preprocessing step in larger algorithms for better GPU utilization
+\end{itemize}
+
+
+\subsubsection{Advanced PCA Implementation: Centered Data and Covariance}
+
+After computing the mean face, we need to implement two key PCA operations:
+\begin{enumerate}\setlength{\itemsep}{0pt}
+  \item Computing the centered data matrix (subtracting mean from each image)
+  \item Computing the covariance matrix
+  \item Extracting eigenfaces through eigenvalue decomposition
+\end{enumerate}
+
+\paragraph{Computing the Centered Data Matrix}
+
+For PCA to work properly, we must center the data by subtracting the mean from each image:
+\begin{equation}
+v_j^{(i)} = v_j^{(i)} - \mu_j \quad \text{for all } i \in \{0,\ldots,m-1\} \text{ and all } j \in \{0,\ldots,n-1\}
+\end{equation}
+
+This centers the data around the origin, making the columns of the data matrix sum to zero. Two parallelization approaches are possible:
+
+\begin{lstlisting}[caption=Kernel for mean correction (pixel-parallel approach), label=lst:correction_kernel]
+template <typename index_t, typename value_t> __global__
+void correction_kernel(
+    value_t * Data,
+    value_t * Mean,
+    index_t num_entries,
+    index_t num_features) 
+{
+    const auto thid = blockDim.x*blockIdx.x + threadIdx.x;
+    
+    if (thid < num_features) {
+        // Cache mean value in register for reuse
+        const value_t value = Mean[thid];
+        
+        // Subtract mean from each image for this pixel
+        for (index_t entry = 0; entry < num_entries; entry++)
+            Data[entry*num_features+thid] -= value;
+    }
+}
+\end{lstlisting}
+
+An alternative parallelization approach would use one thread per image:
+
+\begin{lstlisting}[caption=Kernel for mean correction (image-parallel approach), label=lst:correction_kernel_ortho]
+template <typename index_t, typename value_t> __global__
+void correction_kernel_ortho(
+    value_t * Data,
+    value_t * Mean,
+    index_t num_entries,
+    index_t num_features) 
+{
+    const auto thid = blockDim.x*blockIdx.x + threadIdx.x;
+    
+    if (thid < num_entries) {
+        // Subtract mean from each pixel for this image
+        for (index_t feat = 0; feat < num_features; feat++)
+            Data[thid*num_features+feat] -= Mean[feat];
+    }
+}
+\end{lstlisting}
+
+\paragraph{Memory Access Patterns: Coalesced vs. Non-Coalesced}
+
+The first kernel is significantly faster (~60ms vs ~500ms) despite having fewer threads due to its memory access pattern. This illustrates a critical CUDA optimization principle:
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \textbf{Coalesced memory access}: When consecutive threads access consecutive memory locations, allowing efficient use of cache lines and memory bandwidth
+  \item \textbf{Non-coalesced memory access}: When threads access memory with large strides, causing inefficient memory utilization
+\end{itemize}
+
+In the first kernel:
+\begin{lstlisting}
+Data[entry*num_features+thid]
+\end{lstlisting}
+When 32 consecutive threads execute this line, they access 32 consecutive memory locations because \texttt{thid} changes while \texttt{entry} remains constant.
+
+In the second kernel:
+\begin{lstlisting}
+Data[thid*num_features+feat]
+\end{lstlisting}
+When 32 consecutive threads execute this line, they access memory locations separated by \texttt{num\_features} elements, causing poor cache utilization.
+
+\paragraph{General rule for memory access:} Always arrange memory access patterns so that \texttt{threadIdx.x} affects the least significant bits of memory addresses to ensure coalesced access.
+
+\subsubsection{Computing the Covariance Matrix with Shared Memory}
+
+The covariance matrix calculation is computationally intensive, requiring:
+\begin{equation}
+C_{jj'} = \frac{1}{m}\sum_{i=0}^{m-1} v_j^{(i)} \cdot v_{j'}^{(i)} \quad \text{for all } j,j' \in \{0,\ldots,n-1\}
+\end{equation}
+
+A naive implementation would be:
+
+\begin{lstlisting}[caption=Naive covariance matrix computation, label=lst:naive_covariance]
+template <typename index_t, typename value_t> __global__
+void covariance_kernel(
+    value_t * Data,    // centered data matrix
+    value_t * Cov,     // covariance matrix
+    index_t num_entries, // number of images (m)
+    index_t num_features) // number of pixels (n)
+{
+    // determine indices for covariance matrix
+    const auto J = blockDim.x*blockIdx.x + threadIdx.x;
+    const auto j = blockDim.y*blockIdx.y + threadIdx.y;
+    
+    if (j < num_features && J < num_features) {
+        value_t accum = 0;
+        
+        // accumulate over all images
+        for (index_t entry = 0; entry < num_entries; entry++)
+            accum += Data[entry*num_features+j] * 
+                     Data[entry*num_features+J];
+        
+        // normalize and store result
+        Cov[j*num_features+J] = accum/num_entries;
+    }
+}
+\end{lstlisting}
+
+This approach is inefficient because it repeatedly loads the same data from global memory. Each thread reads its assigned row from the data matrix once for each column of the covariance matrix, resulting in excessive global memory traffic.
+
+\paragraph{Optimization with Shared Memory}
+
+The key insight is to use shared memory as a fast cache for data reuse. The optimized algorithm:
+
+\begin{enumerate}\setlength{\itemsep}{0pt}
+  \item Divide the covariance matrix into tiles of size \texttt{chunk\_size} × \texttt{chunk\_size}
+  \item For each tile, process the data matrix in chunks of \texttt{chunk\_size} images
+  \item Load image data into shared memory once, then reuse for all calculations within the tile
+  \item Exploit symmetry by only computing tiles below the diagonal
+\end{enumerate}
+
+\begin{lstlisting}[caption=Shared memory covariance computation (partial), label=lst:shared_cov_part1]
+template <
+    typename index_t,
+    typename value_t,
+    uint32_t chunk_size=8 > __global__
+void shared_covariance_kernel(
+    value_t * Data,
+    value_t * Cov,
+    index_t num_entries,
+    index_t num_features)
+{
+    // Tile indices
+    const index_t base_x = blockIdx.x*chunk_size;
+    const index_t base_y = blockIdx.y*chunk_size;
+    
+    // Thread indices within tile
+    const index_t thid_y = threadIdx.y;
+    const index_t thid_x = threadIdx.x;
+    
+    // Global indices
+    const index_t x = base_x + thid_x;
+    const index_t y = base_y + thid_y;
+    
+    // Skip tiles above diagonal (symmetry optimization)
+    if (base_x > base_y) return;
+    
+    // Allocate shared memory for data tiles
+    __shared__ value_t cache_x[chunk_size][chunk_size];
+    __shared__ value_t cache_y[chunk_size][chunk_size];
+    
+    // Number of chunks to process
+    const index_t num_chunks = SDIV(num_entries, chunk_size);
+    
+    // Accumulator for covariance calculation
+    value_t accum = 0;
+\end{lstlisting}
+
+For each chunk of images, the kernel:
+1. Loads data into shared memory
+2. Synchronizes threads to ensure all data is loaded
+3. Computes partial covariances using the cached data
+4. Synchronizes again before processing the next chunk
+
+\begin{lstlisting}[caption=Shared memory covariance computation (main loop), label=lst:shared_cov_part2]
+    // Process each chunk of images
+    for (index_t chunk = 0; chunk < num_chunks; chunk++) {
+        // Calculate global indices
+        const index_t row = thid_y + chunk*chunk_size;
+        const index_t col_x = thid_x + base_x;
+        const index_t col_y = thid_x + base_y;
+        
+        // Check validity of indices
+        const bool valid_row = row < num_entries;
+        const bool valid_col_x = col_x < num_features;
+        const bool valid_col_y = col_y < num_features;
+        
+        // Load data into shared memory (with bounds checking)
+        cache_x[thid_y][thid_x] = valid_row*valid_col_x ? 
+            Data[row*num_features+col_x] : 0;
+        cache_y[thid_y][thid_x] = valid_row*valid_col_y ? 
+            Data[row*num_features+col_y] : 0;
+        
+        // Synchronize to ensure all data is loaded
+        __syncthreads();
+        
+        // Compute partial sums (only for elements at or below diagonal)
+        if (x <= y)
+            for (index_t k = 0; k < chunk_size; k++)
+                accum += cache_y[k][thid_y] * cache_x[k][thid_x];
+        
+        // Synchronize before next iteration
+        __syncthreads();
+    }
+    
+    // Write results exploiting symmetry
+    if (y < num_features && x <= y)
+        Cov[y*num_features+x] = 
+        Cov[x*num_features+y] = accum/num_entries;
+\end{lstlisting}
+
+\paragraph{Performance Improvement}
+This shared memory implementation achieves ~980ms execution time versus ~18s for the naive approach—an 18× speedup. The improvement comes from:
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Reduced global memory traffic: Each element is loaded once per chunk instead of repeatedly
+  \item Better memory locality: Shared memory access is much faster than global memory
+  \item Symmetry exploitation: Computing only half the matrix reduces work by 50\%
+  \item Tile-based processing: Better utilizes cache and allows for coalesced memory access
+\end{itemize}
+
+The theoretical speedup is approximately equal to the chunk size (8 in this example), but we achieve more than 2× that due to additional optimizations.
+
+\subsubsection{Computing Eigenfaces with cuSOLVER}
+
+The final step is computing the eigenfaces—the eigenvectors of the covariance matrix:
+
+\paragraph{Mathematical Background}
+The covariance matrix has several important properties:
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \textbf{Symmetry}: $C_{jj'} = C_{j'j}$ (we exploited this in our computation)
+  \item \textbf{Normality}: $C^T \cdot C = C \cdot C^T$, allowing diagonalization
+  \item \textbf{Positive Spectrum}: All eigenvalues are non-negative
+\end{itemize}
+
+The eigenvectors form an orthogonal basis that represents the directions of maximum variance in the data. The corresponding eigenvalues indicate the amount of variance captured by each direction.
+
+\paragraph{Implementation with cuSOLVER}
+NVIDIA's cuSOLVER library provides efficient routines for eigenvalue decomposition:
+
+\begin{lstlisting}[caption=Eigenface computation with cuSOLVER, label=lst:eigen_compute]
+// Allocate memory for eigenvalue decomposition
+float *U = nullptr, *S = nullptr, *V = nullptr;
+cudaMalloc(&U, sizeof(float)*rows*cols*rows*cols); CUERR
+cudaMalloc(&S, sizeof(float)*rows*cols); CUERR
+cudaMalloc(&V, sizeof(float)*rows*cols*rows*cols); CUERR
+
+// Perform SVD using cuSOLVER (wrapped in helper function)
+if(svd_device(Cov, U, S, V, rows*cols, rows*cols))
+    std::cout << "Error: SVD not successful." << std::endl;
+
+// Transfer eigenfaces to host
+float *eigs = nullptr;
+cudaMallocHost(&eigs, sizeof(float)*rows*cols*rows*cols); CUERR
+cudaMemcpy(eigs, U, sizeof(float)*rows*cols*rows*cols,
+           cudaMemcpyDeviceToHost); CUERR
+
+// Save top eigenfaces as images
+for (uint32_t k = 0; k < 16; k++) {
+    std::string image_name = "./imgs/eigenfaces/celebA_eig"
+                           + std::to_string(k) + ".bmp";
+    dump_bitmap(eigs+k*rows*cols, rows, cols, image_name);
+}
+\end{lstlisting}
+
+\paragraph{Applications of Eigenfaces}
+
+The eigenfaces can be used for efficient face representation and compression:
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \textbf{Dimensionality reduction}: Project faces onto the top-k eigenfaces to represent them with k coefficients instead of n pixels
+  \item \textbf{Lossy compression}: Store only the projection coefficients and the eigenface basis
+  \item \textbf{Face recognition}: Compare faces in the reduced eigenface space
+  \item \textbf{Feature extraction}: Eigenfaces capture essential facial characteristics
+\end{itemize}
+
+\paragraph{Lossy Image Compression Process}
+To compress an image:
+\begin{enumerate}\setlength{\itemsep}{0pt}
+  \item Subtract the mean: $\tilde{v} = v - \mu$
+  \item Project onto top-k eigenfaces: $f_i = \langle \tilde{v}|u^{(i)}\rangle$ for $i \in \{0,...,k-1\}$
+  \item Store only the k coefficients $(f_0,...,f_{k-1})$ instead of n pixels
+\end{enumerate}
+
+To reconstruct:
+\begin{equation}
+v \approx \mu + \sum_{i=0}^{k-1} f_i \cdot u^{(i)}
+\end{equation}
+
+With $k \ll n$, this achieves significant compression while preserving essential facial characteristics. Using more eigenfaces improves reconstruction quality at the cost of increased storage.
+
+\paragraph{Key CUDA Techniques Demonstrated}
+This eigenfaces application demonstrates several important CUDA programming techniques:
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \textbf{Coalesced memory access}: Arranging computations for efficient memory patterns
+  \item \textbf{Shared memory usage}: Caching data to reduce global memory traffic
+  \item \textbf{Thread synchronization}: Using \texttt{\_\_syncthreads()} to coordinate within a block
+  \item \textbf{Tiling algorithms}: Breaking large problems into manageable pieces
+  \item \textbf{Library integration}: Leveraging cuSOLVER for complex linear algebra
+  \item \textbf{Algorithmic optimization}: Exploiting mathematical properties like symmetry
+\end{itemize}
+
+
+\section{Dynamic Time Warping in CUDA}
+
+Dynamic Time Warping (DTW) is a powerful algorithm for measuring similarity between temporal sequences that may vary in speed. This section explores efficient CUDA implementations of DTW, highlighting memory management strategies.
+
+\subsection{Linear Memory Algorithm for Sequential DTW}
+
+\subsubsection{Problem Description}
+
+Our task is to compare a query sequence Q with m time series S(i) stored in a data matrix D. We'll use the Cylinder-Bell-Funnel (CBF) dataset:
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item 1,048,576 (2\textsuperscript{20}) time series
+  \item Each series has 128 time points
+  \item Three classes: Cylinder (C), Bell (B), and Funnel (F)
+  \item Significant variability in amplitudes, noise, and temporal positioning
+\end{itemize}
+
+\subsubsection{DTW Algorithm Fundamentals}
+
+DTW finds the optimal alignment between two time series by:
+\begin{enumerate}\setlength{\itemsep}{0pt}
+  \item Building a matrix of distances between points in the two sequences
+  \item Identifying the path through this matrix that minimizes the total distance
+  \item Computing a cumulative penalty matrix M where each cell represents the minimum cost path
+\end{enumerate}
+
+\subsubsection{Naive Implementation with Quadratic Memory}
+
+A straightforward DTW implementation requires O(n²) memory:
+
+\begin{lstlisting}[caption=Naive sequential DTW with quadratic memory, label=lst:plain_dtw]
+template <typename index_t, typename value_t> __host__
+value_t plain_dtw(
+    value_t * query,     // pointer to query
+    value_t * subject,   // pointer to subject
+    index_t num_features) // number of time ticks (n)
+{
+    // allocate the penalty matrix M of shape (n+1) x (n+1)
+    const index_t lane = num_features+1;
+    value_t * penalty = new value_t[lane*lane];
+    
+    // initialize the matrix M
+    for (index_t index = 1; index < lane; index++)
+        penalty[index] = penalty[index*lane] = INFINITY;
+    penalty[0] = 0;
+    
+    // traverse graph in row-major order
+    for (index_t row = 1; row < lane; row++) {
+        const value_t q_value = query[row-1];
+        
+        for (index_t col = 1; col < lane; col++) {
+            // determine contribution from incoming edges
+            const value_t diag = penalty[(row-1)*lane+col-1];
+            const value_t abve = penalty[(row-1)*lane+col+0];
+            const value_t left = penalty[(row+0)*lane+col-1];
+            
+            // compute residue between query and subject
+            const value_t residue = q_value-subject[col-1];
+            
+            // relax node by greedily picking minimum edge
+            penalty[row*lane+col] = residue*residue +
+                min(diag, min(abve, left));
+        }
+    }
+    
+    // report the lower right cell and free memory
+    const value_t result = penalty[lane*lane-1];
+    delete [] penalty;
+    
+    return result;
+}
+\end{lstlisting}
+
+\textbf{Memory challenge:} For 1,048,576 time series of length 128, this would require approximately 65GB of memory, exceeding most GPU capacities.
+
+\subsubsection{Linear Memory Optimization}
+
+The key insight: Each cell in the penalty matrix only depends on:
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Two cells from the previous row (diagonal and above)
+  \item One cell from the current row (left)
+\end{itemize}
+
+Therefore, we only need to store two rows of the matrix and alternate between them:
+
+\begin{lstlisting}[caption=Linear memory DTW implementation, label=lst:linear_dtw]
+template <typename index_t, typename value_t> __host__
+value_t dtw(
+    value_t * query,     // pointer to query
+    value_t * subject,   // pointer to subject
+    index_t num_features) // number of time ticks (n)
+{
+    // allocate two rows of the penalty matrix of shape 2 x (n+1)
+    const index_t lane = num_features+1;
+    value_t * penalty = new value_t[2*lane];
+    
+    // initialization is slightly different to the quadratic case
+    for (index_t index = 0; index < lane; index++)
+        penalty[index+1] = INFINITY;
+    penalty[0] = 0;
+    
+    // traverse the graph in topologically sorted order
+    for (index_t row = 1; row < lane; row++) {
+        // compute cyclic indices (0,1,0,1,0,...)
+        const value_t q_value = query[row-1];
+        const index_t target_row = row & 1;
+        const index_t source_row = !target_row;
+        
+        // reset zero from row zero to inf when needed
+        if (row == 2)
+            penalty[target_row*lane] = INFINITY;
+        
+        for (index_t col = 1; col < lane; col++) {
+            // cyclic indices for the score matrix
+            const value_t diag = penalty[source_row*lane+col-1];
+            const value_t abve = penalty[source_row*lane+col+0];
+            const value_t left = penalty[target_row*lane+col-1];
+            
+            // traditional indices for the time series
+            const value_t residue = q_value-subject[col-1];
+            
+            // relax the cell
+            penalty[target_row*lane+col] = residue*residue +
+                min(diag, min(abve, left));
+        }
+    }
+    
+    // compute the index of the last row
+    const index_t last_row = num_features & 1;
+    const value_t result = penalty[last_row*lane+num_features];
+    delete [] penalty;
+    
+    return result;
+}
+\end{lstlisting}
+
+\textbf{Key techniques:}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Using row modulo 2 (via bitwise \texttt{row \& 1}) to toggle between two rows
+  \item Handling special case for first two rows initialization
+  \item Accessing appropriate "source" and "target" rows for each cell computation
+\end{itemize}
+
+\textbf{Memory improvement:} For 1,048,576 time series of length 128, memory requirement drops to approximately 1GB - easily fitting in GPU memory.
+
+\subsubsection{Multi-threaded CPU Implementation}
+
+The sequential linear memory algorithm can be parallelized using OpenMP:
+
+\begin{lstlisting}[caption=Multi-threaded DTW implementation, label=lst:omp_dtw]
+template <typename index_t, typename value_t> __host__
+void host_dtw(
+    value_t * query,     // pointer to query
+    value_t * subject,   // pointer to data matrix
+    value_t * dist,      // pointer to distance array
+    index_t num_entries, // number of entries (m)
+    index_t num_features) // number of time ticks (n)
+{
+    #pragma omp parallel for
+    for (index_t entry = 0; entry < num_entries; entry++) {
+        const index_t off = entry*num_features;
+        dist[entry] = dtw(query, subject+off, num_features);
+    }
+}
+\end{lstlisting}
+
+\textbf{Performance on CPU:}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Single-threaded: ~92 seconds (190 MCUPS)
+  \item 32-core dual socket Xeon: ~2.9 seconds (6 GCUPS)
+\end{itemize}
+
+\subsection{CUDA Implementation: Memory Hierarchy Considerations}
+
+When porting DTW to CUDA, we need to decide where to store the penalty matrix for each thread:
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \textbf{Global memory:} Pass an auxiliary array to the kernel
+  \item \textbf{Local memory:} Define static arrays inside the kernel body
+  \item \textbf{Shared memory:} Use scratchpad memory for faster access (limited size)
+  \item \textbf{Registers:} Use registers for fastest access (difficult to index in loops)
+\end{itemize}
+
+\subsubsection{Naive Global Memory Approach}
+
+The first approach uses a separate area in global memory for each thread's penalty matrix:
+
+\begin{lstlisting}[caption=Naive DTW kernel using external memory, label=lst:global_dtw]
+template <typename index_t, typename value_t> __global__
+void DTW_naive_kernel(
+    value_t * Query,     // pointer to the query
+    value_t * Subject,   // pointer to the database
+    value_t * Dist,      // pointer to the distance
+    value_t * Cache,     // auxiliary memory for matrices
+    index_t num_entries, // number of time series (m)
+    index_t num_features) // number of time ticks (n)
+{
+    // compute global thread indentifier, lane length and offset
+    const index_t thid = blockDim.x*blockIdx.x+threadIdx.x;
+    const index_t lane = num_features+1;
+    const index_t base = thid*num_features;
+    
+    // prevent malicious memory accesses
+    if (thid < num_entries) {
+        // set penalty to the correct position in memory
+        value_t * penalty = Cache + thid*2*lane;
+        
+        // init penalty matrix
+        penalty[0] = 0;
+        for (index_t index = 0; index < lane; index++)
+            penalty[index+1] = INFINITY;
+        
+        // relax the graph in topologically sorted order
+        for (index_t row = 1; row < lane; row++) {
+            const value_t q_value = Query[row-1];
+            const index_t target_row = row & 1;
+            const index_t source_row = !target_row;
+            
+            if (row == 2)
+                penalty[target_row*lane] = INFINITY;
+            
+            for (index_t col = 1; col < lane; col++) {
+                const index_t src_off = source_row*lane;
+                const index_t trg_off = target_row*lane;
+                
+                const value_t diag = penalty[src_off+col-1];
+                const value_t abve = penalty[src_off+col-0];
+                const value_t left = penalty[trg_off+col-1];
+                
+                const value_t s_value = Subject[base+col-1];
+                const value_t residue = q_value - s_value;
+                
+                penalty[target_row*lane+col] = residue * residue
+                    + min(diag, min(abve, left));
+            }
+        }
+        
+        // write down the result
+        const index_t last_row = num_features & 1;
+        Dist[thid] = penalty[last_row*lane+num_features];
+    }
+}
+\end{lstlisting}
+
+\textbf{Performance:} ~30 seconds on a Pascal Titan X - only 3× faster than sequential CPU version and 10× slower than a dual-socket Xeon.
+
+\textbf{Problem:} Poor memory access pattern. When threads in a warp access their penalty matrices, they're accessing memory locations that are far apart (non-coalesced access).
+
+\subsubsection{Local Memory Approach}
+
+The local memory approach defines the penalty matrix as a static array inside each thread:
+
+\begin{lstlisting}[caption=DTW kernel using thread-local memory, label=lst:local_dtw]
+template <
+    typename index_t,
+    typename value_t,
+    index_t const_num_features> __global__
+void DTW_static_kernel(
+    value_t * Query,     // pointer to the query
+    value_t * Subject,   // pointer to the database
+    value_t * Dist,      // pointer to the distance
+    index_t num_entries, // number of time series (m)
+    index_t num_features) // number of time ticks (n)
+{
+    // compute global thread indentifier, lane length and offset
+    const index_t thid = blockDim.x*blockIdx.x+threadIdx.x;
+    const index_t lane = num_features+1;
+    const index_t base = thid*num_features;
+    
+    if (thid < num_entries) {
+        // define penalty matrix as thread-local memory
+        value_t penalty[2*(const_num_features+1)];
+        
+        // initialization and computation steps
+        // (same as in naive kernel)
+        
+        // write down the result
+        const index_t last_row = num_features & 1;
+        Dist[thid] = penalty[last_row*lane+num_features];
+    }
+}
+\end{lstlisting}
+
+\textbf{Performance:} ~2.7 seconds - matching the 32-core CPU performance!
+
+\subsubsection{Understanding the Performance Difference}
+
+The dramatic performance difference (30s vs 2.7s) is explained by memory access patterns:
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \textbf{Naive approach (chunked memory):} Penalty matrices are stored in contiguous chunks. When 32 threads in a warp access the same element (e.g., \texttt{penalty[0]}), they're accessing memory locations separated by \texttt{2*(n+1)} elements - resulting in non-coalesced access.
+  
+  \item \textbf{Local memory approach (interleaved memory):} CUDA stores local arrays in an interleaved pattern in global memory. When 32 threads access \texttt{penalty[0]}, they're accessing 32 consecutive memory locations - perfect coalesced access.
+\end{itemize}
+
+\subsubsection{Interleaved Global Memory: Best of Both Worlds}
+
+We can achieve the same performance as local memory by manually interleaving our global memory access:
+
+\begin{lstlisting}[caption=DTW kernel using interleaved global memory, label=lst:interleaved_dtw]
+template <typename index_t, typename value_t> __global__
+void DTW_interleaved_kernel(
+    value_t * Query,     // pointer to the query
+    value_t * Subject,   // pointer to the database
+    value_t * Dist,      // pointer to the distance
+    value_t * Cache,     // auxiliary memory for matrices
+    index_t num_entries, // number of time series (m)
+    index_t num_features) // number of time ticks (n)
+{
+    // compute global thread indentifier, lane length and offset
+    const index_t thid = blockDim.x*blockIdx.x+threadIdx.x;
+    const index_t lane = num_features+1;
+    const index_t base = thid*num_features;
+    
+    // define lambda for local index transposition
+    // resulting in a coalesced memory access pattern
+    auto iota = [&] (const index_t& index)
+        {return index*num_entries+thid;};
+    
+    if (thid < num_entries) {
+        // set penalty to Cache without offset
+        value_t * penalty = Cache;
+        
+        // Use the same code as naive kernel but replace
+        // penalty[x] with penalty[iota(x)]
+        
+        // Example: initialization becomes
+        penalty[iota(0)] = 0;
+        for (index_t index = 0; index < lane; index++)
+            penalty[iota(index+1)] = INFINITY;
+        
+        // ... and so on for the rest of the computation
+    }
+}
+\end{lstlisting}
+
+\textbf{Key insight:} The index transformation function \texttt{iota} converts from the logical penalty matrix index to an interleaved memory layout, ensuring coalesced access.
+
+\begin{figure}[h]
+\centering
+\begin{minipage}{0.45\textwidth}
+\centering
+\fbox{\begin{tabular}{|c|c|c|c|c|}
+\hline
+T0[0] & T0[1] & T0[2] & ... & T0[2n+1] \\
+\hline
+T1[0] & T1[1] & T1[2] & ... & T1[2n+1] \\
+\hline
+T2[0] & T2[1] & T2[2] & ... & T2[2n+1] \\
+\hline
+... & ... & ... & ... & ... \\
+\hline
+\end{tabular}}
+\caption{Chunked memory layout}
+\end{minipage}%
+\hfill
+\begin{minipage}{0.45\textwidth}
+\centering
+\fbox{\begin{tabular}{|c|c|c|c|c|}
+\hline
+T0[0] & T1[0] & T2[0] & ... & Tm[0] \\
+\hline
+T0[1] & T1[1] & T2[1] & ... & Tm[1] \\
+\hline
+T0[2] & T1[2] & T2[2] & ... & Tm[2] \\
+\hline
+... & ... & ... & ... & ... \\
+\hline
+\end{tabular}}
+\caption{Interleaved memory layout}
+\end{minipage}
+\end{figure}
+
+\subsection{Performance Summary}
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \textbf{Single-core CPU:} 92 seconds (190 MCUPS)
+  \item \textbf{32-core dual Xeon:} 2.9 seconds (6 GCUPS)
+  \item \textbf{GPU with naive memory:} 30 seconds (0.6 GCUPS)
+  \item \textbf{GPU with local memory:} 2.7 seconds (6.4 GCUPS)
+  \item \textbf{GPU with interleaved memory:} 2.7 seconds (6.4 GCUPS)
+\end{itemize}
+
+\subsection{Key Lessons}
+
+\begin{enumerate}\setlength{\itemsep}{0pt}
+  \item \textbf{Memory layout matters more than memory type:} The same global memory can perform 11× faster with proper layout.
+  
+  \item \textbf{Local memory demystified:} For large arrays, "local memory" is actually global memory with an interleaved layout that ensures coalesced access.
+  
+  \item \textbf{Coalesced access is critical:} When threads in a warp access the same local array index, they should access consecutive memory locations.
+  
+  \item \textbf{Space-time tradeoff:} The linear memory approach (O(n) space) enables efficient GPU processing of time series datasets too large for the quadratic approach (O(n²) space).
+\end{enumerate}
+
+\section{Advanced Memory Optimization Techniques}
+
+\subsection{Wavefront Relaxation in Shared Memory}
+
+While the local memory and interleaved global memory approaches work well, they still assign one DTW computation per thread. A more sophisticated approach uses an entire thread block to compute a single DTW distance, enabling better use of shared memory and higher parallelism within each computation.
+
+\subsubsection{Block-Local Shared Memory}
+
+Shared memory differs from local memory in a fundamental way:
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \textbf{Local memory}: Thread-private, interleaved in global memory
+  \item \textbf{Shared memory}: Block-local, accessible by all threads in a block, on-chip
+\end{itemize}
+
+This requires a different indexing scheme since multiple threads share the same memory space:
+
+\begin{lstlisting}[caption=DTW kernel using shared memory, label=lst:shared_dtw]
+template <typename index_t, typename value_t> __global__
+void DTW_shared_kernel(
+    value_t * Query,     // pointer to the query
+    value_t * Subject,   // pointer to the database
+    value_t * Dist,      // pointer to the distance
+    index_t num_entries, // number of time series (m)
+    index_t num_features) // number of time ticks (n)
+{
+    // compute global thread indentifier, lane length and offset
+    const index_t thid = blockDim.x*blockIdx.x+threadIdx.x;
+    const index_t lane = num_features+1;
+    const index_t base = thid*num_features;
+    
+    // define array in shared memory with externally defined size
+    extern __shared__ value_t Cache[];
+    
+    if (thid < num_entries) {
+        // set penalty to the correct position in memory
+        // using threadIdx.x instead of thid for block-local offset
+        value_t * penalty = Cache + threadIdx.x*(2*lane);
+        
+        // initialization and computation code (same as local memory)
+        // ...
+        
+        // Store result
+        Dist[thid] = penalty[last_row*lane+num_features];
+    }
+}
+\end{lstlisting}
+
+\textbf{Key differences from local memory approach:}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \texttt{extern \_\_shared\_\_ value\_t Cache[]}: Allows dynamic size specified at kernel launch
+  \item \texttt{threadIdx.x} instead of \texttt{thid} for indexing within shared memory
+  \item Memory size must be specified in the kernel launch parameters
+\end{itemize}
+
+\textbf{Kernel launch with shared memory size:}
+\begin{lstlisting}
+uint64_t threads = 32;
+uint64_t sh_mem = 2*(num_features+1)*threads*sizeof(float);
+DTW_shared_kernel<<<SDIV(num_entries, threads), threads, sh_mem>>>
+    (Data, Data, Dist, num_entries, num_features);
+\end{lstlisting}
+
+\textbf{Performance:} ~630ms on a Pascal Titan X, about 4× faster than naive global memory and 2× faster than local memory.
+
+\textbf{Limitation:} The shared memory approach is limited by the maximum shared memory per block (48KB). For time series longer than n=191, we exceed this limit.
+
+\subsubsection{Wavefront Parallelization}
+
+To overcome the shared memory limitation, we can use a fine-grained parallelization approach called \textbf{wavefront relaxation}:
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Instead of one thread per DTW computation, use one \textbf{thread block} per DTW computation
+  \item Multiple threads within a block work on a single penalty matrix
+  \item Process cells along diagonal wavefronts to maintain dependencies
+  \item This approach increases available shared memory per DTW computation
+\end{itemize}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=0.6]
+\draw[step=1.0,black,thin] (0,0) grid (5,5);
+\draw[thick,->] (0,0) -- (5.5,0) node[right] {$j'$};
+\draw[thick,->] (0,0) -- (0,5.5) node[above] {$j$};
+
+\node at (0.5,0.5) {0};
+
+\draw[red,thick] (0.5,1.5) -- (1.5,0.5);
+\node[red] at (0.5,1.5) {1};
+\node[red] at (1.5,0.5) {1};
+
+\draw[blue,thick] (0.5,2.5) -- (1.5,1.5) -- (2.5,0.5);
+\node[blue] at (0.5,2.5) {2};
+\node[blue] at (1.5,1.5) {2};
+\node[blue] at (2.5,0.5) {2};
+
+\draw[green,thick] (0.5,3.5) -- (1.5,2.5) -- (2.5,1.5) -- (3.5,0.5);
+\node[green] at (0.5,3.5) {3};
+\node[green] at (1.5,2.5) {3};
+\node[green] at (2.5,1.5) {3};
+\node[green] at (3.5,0.5) {3};
+
+\draw[purple,thick] (0.5,4.5) -- (1.5,3.5) -- (2.5,2.5) -- (3.5,1.5) -- (4.5,0.5);
+\node[purple] at (0.5,4.5) {4};
+\node[purple] at (1.5,3.5) {4};
+\node[purple] at (2.5,2.5) {4};
+\node[purple] at (3.5,1.5) {4};
+\node[purple] at (4.5,0.5) {4};
+
+\draw[orange,thick] (1.5,4.5) -- (2.5,3.5) -- (3.5,2.5) -- (4.5,1.5);
+\node[orange] at (1.5,4.5) {5};
+\node[orange] at (2.5,3.5) {5};
+\node[orange] at (3.5,2.5) {5};
+\node[orange] at (4.5,1.5) {5};
+
+\draw[brown,thick] (2.5,4.5) -- (3.5,3.5) -- (4.5,2.5);
+\node[brown] at (2.5,4.5) {6};
+\node[brown] at (3.5,3.5) {6};
+\node[brown] at (4.5,2.5) {6};
+
+\draw[pink,thick] (3.5,4.5) -- (4.5,3.5);
+\node[pink] at (3.5,4.5) {7};
+\node[pink] at (4.5,3.5) {7};
+
+\node[teal] at (4.5,4.5) {8};
+\end{tikzpicture}
+\caption{Wavefront processing pattern on a 5×5 DTW matrix. Cells with the same number can be processed in parallel since they have no dependencies on each other. Processing proceeds diagonally.}
+\end{figure}
+
+The wavefront approach processes the matrix along its minor diagonals (lower-left to upper-right):
+
+\begin{lstlisting}[caption=Wavefront DTW kernel initialization, label=lst:wavefront_init]
+template <typename index_t, typename value_t> __global__
+void DTW_wavefront_kernel(
+    value_t * Query,     // pointer to the query
+    value_t * Subject,   // pointer to the database
+    value_t * Dist,      // pointer to the distance
+    index_t num_entries, // number of time series (m)
+    index_t num_features) // number of time ticks (n)
+{
+    // Block ID selects which time series to process
+    const index_t blid = blockIdx.x;
+    const index_t thid = threadIdx.x;
+    
+    // Calculate lane length and time series offset
+    const index_t lane = num_features+1;
+    const index_t base = blid*num_features;
+    
+    // Define score matrix in shared memory (3 lanes needed)
+    extern __shared__ value_t Cache[];
+    value_t * penalty = Cache;
+    
+    // Initialize score matrix with infinity
+    for (index_t l = thid; l < lane; l += blockDim.x) {
+        penalty[0*lane+l] = INFINITY;
+        penalty[1*lane+l] = INFINITY;
+        penalty[2*lane+l] = INFINITY;
+    }
+    
+    // Upper left corner set to zero
+    penalty[0*lane+0] = 0;
+    
+    // Force all threads within a block to synchronize
+    __syncthreads();
+    
+    // Main computation follows...
+}
+\end{lstlisting}
+
+The key insight is that all cells along a minor diagonal have no dependencies on each other and can be processed in parallel.
+
+\begin{lstlisting}[caption=Wavefront DTW kernel main computation, label=lst:wavefront_main]
+    // Process all 2n-1 diagonals
+    for (index_t k = 2; k < 2*lane-1; k++) {
+        // Compute cyclic lane indices for three rows
+        const index_t target_row = k % 3;
+        const index_t before_row = target_row == 2 ? 0 : target_row + 1;
+        const index_t source_row = before_row == 2 ? 0 : before_row + 1;
+        
+        // Each thread processes cells in a block-cyclic pattern
+        for (index_t l = thid; l < lane; l += blockDim.x) {
+            // Convert from diagonal coordinates to matrix coordinates
+            const index_t j = k-l;
+            const index_t J = l;
+            
+            // Check if indices are within matrix bounds
+            const bool outside = k <= l || J == 0 || j >= lane;
+            
+            // Compute residue or set to infinity if outside
+            const value_t residue = outside ? INFINITY :
+                Query[j-1]-Subject[base+J-1];
+            
+            // Relax cell using values from previous diagonals
+            penalty[target_row*lane+l] = outside ? INFINITY :
+                residue*residue
+                + min(penalty[bfr_off+l-1],
+                      min(penalty[src_off+l+0],
+                          penalty[src_off+l-1]));
+        }
+        
+        // Synchronize before processing next diagonal
+        __syncthreads();
+    }
+    
+    // Write result from bottom-right cell
+    const index_t last_diag = (2*num_features) % 3;
+    Dist[blid] = penalty[last_diag*lane+num_features];
+\end{lstlisting}
+
+\textbf{Key techniques:}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Three rows of shared memory used cyclically (current, previous, before-previous)
+  \item Processing along minor diagonals to maintain dependencies
+  \item Coordinate transformation from diagonal index (k, l) to matrix coordinates (j, j')
+  \item Block-wide synchronization after each diagonal
+  \item One block processes one time series comparison
+\end{itemize}
+
+\textbf{Kernel launch:}
+\begin{lstlisting}
+uint64_t threads = 32;
+uint64_t sh_mem = 3*(num_features+1)*sizeof(float);
+DTW_wavefront_kernel<<<num_entries, threads, sh_mem>>>
+    (Data, Data, Dist, num_entries, num_features);
+\end{lstlisting}
+
+\textbf{Performance:} ~940ms, slower than the naive shared memory approach (630ms) but can handle much longer time series (up to n=4095 vs. n=191).
+
+\subsection{Memory System Optimizations}
+
+\subsubsection{Concurrent Scheduling and Bank Conflicts}
+
+The performance difference between the wavefront and naive shared memory approaches can be explained by two factors:
+
+\paragraph{Concurrent Block Scheduling}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item SMs can execute multiple thread blocks if resources permit
+  \item The naive kernel uses ~33KB shared memory per block, allowing only one block per SM (64KB limit)
+  \item The wavefront kernel uses only ~2KB shared memory per block, allowing up to 24 blocks per SM
+  \item More concurrent blocks can better hide latency
+\end{itemize}
+
+\paragraph{Bank Conflicts}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Shared memory is divided into 32 banks (one per thread in a warp)
+  \item Word at address k is stored in bank k\%32
+  \item When multiple threads access the same bank, access is serialized (bank conflict)
+  \item Exception: When all threads access the same address (broadcast)
+  \item The naive kernel has bank conflicts when accessing penalty matrices
+  \item The wavefront kernel accesses consecutive memory locations, avoiding bank conflicts
+\end{itemize}
+
+\textbf{Bank width configuration:}
+On Kepler and newer GPUs, bank width can be configured:
+\begin{lstlisting}
+// Device-wide configuration
+cudaDeviceSetSharedMemConfig(cudaSharedMemBankSizeEightByte);
+
+// Per-kernel configuration
+cudaFuncSetSharedMemConfig(kernel, cudaSharedMemBankSizeEightByte);
+\end{lstlisting}
+
+\textbf{L1 Cache vs. Shared Memory:}
+CUDA allows trading shared memory size for L1 cache size:
+\begin{lstlisting}
+// Device-wide configuration
+cudaDeviceSetCacheConfig(cudaFuncCachePreferShared); // 48KB shared / 16KB L1
+
+// Per-kernel configuration
+cudaFuncSetCacheConfig(kernel, cudaFuncCachePreferShared);
+\end{lstlisting}
+
+\textbf{Options:}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item \texttt{cudaFuncCachePreferShared}: 48KB shared / 16KB L1
+  \item \texttt{cudaFuncCachePreferL1}: 16KB shared / 48KB L1
+  \item \texttt{cudaFuncCachePreferEqual}: 32KB shared / 32KB L1
+  \item \texttt{cudaFuncCachePreferNone}: Use device default
+\end{itemize}
+
+\subsubsection{Texture Memory}
+
+Texture memory is a specialized read-only cache optimized for spatial locality in 1D, 2D, or 3D data access patterns. It can significantly improve performance for random access patterns:
+
+\begin{lstlisting}[caption=Texture memory declaration and binding, label=lst:texture]
+// Global declaration (outside any function)
+texture<float, 1, cudaReadModeElementType> tSubject;
+
+// In main function, bind texture to existing array
+cudaBindTexture(0, tSubject, Data, 
+                sizeof(float)*num_entries*num_features);
+
+// Access in kernel using tex1Dfetch
+const value_t s_value = tex1Dfetch(tSubject, base+J-1);
+
+// When done
+cudaUnbindTexture(tSubject);
+\end{lstlisting}
+
+\textbf{Advantages:}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Optimized for 2D spatial locality
+  \item Hardware-accelerated linear interpolation
+  \item Dedicated cache separate from L1/L2
+  \item Boundless (wrapping) addressing modes
+\end{itemize}
+
+\textbf{Performance impact:} Reduces wavefront kernel execution time from 940ms to 900ms (4\% improvement).
+
+\subsubsection{Constant Memory}
+
+Constant memory is a small (64KB total, 48KB usable) read-only cache visible to all threads:
+
+\begin{lstlisting}[caption=Constant memory declaration and use, label=lst:constant]
+// Global declaration (outside any function)
+__constant__ float cQuery[12*1024];  // 12KB space for query
+
+// In main function, copy data to constant memory
+cudaMemcpyToSymbol(cQuery, Data, sizeof(float)*num_features);
+
+// In kernel, access constant memory directly
+const value_t q_value = cQuery[j-1];
+\end{lstlisting}
+
+\textbf{Advantages:}
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Single-cycle broadcast to all threads when all threads access same address
+  \item Heavily cached (single copy services entire GPU)
+  \item Ideal for small read-only data accessed by many threads
+  \item Perfect for our query sequence (accessed by all DTW computations)
+\end{itemize}
+
+\textbf{Performance impact:} Reduces wavefront kernel execution time from 940ms to 510ms (46\% improvement), outperforming even the naive shared memory approach (630ms).
+
+\subsection{Optimization Guidelines Summary}
+
+Based on our DTW implementations, we can extract several key optimization principles:
+
+\begin{tcolorbox}[colback=yellow!10, title=Memory Access Patterns Are Critical]
+"Computation in vacuum is futile."
+
+Always ensure your memory access patterns are optimized before focusing on computation. GPUs provide enormous compute power but are often memory-bound.
+\end{tcolorbox}
+
+\begin{tcolorbox}[colback=green!10, title=Coalesced Memory Access]
+"Ensure your access pattern is coalesced. If not – make it so."
+
+When 32 threads in a warp access memory:
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Good: consecutive addresses (stride=1)
+  \item Bad: addresses far apart (stride>1)
+  \item Techniques: Array-of-Structures vs. Structure-of-Arrays, index transposition, interleaved memory
+\end{itemize}
+\end{tcolorbox}
+
+\begin{tcolorbox}[colback=blue!10, title=Fine-Grained Parallelism]
+"Fine-grained parallelization is better than coarse-grained parallelization."
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Coarse-grained: One thread per large task (e.g., one DTW comparison)
+  \item Fine-grained: Multiple threads collaborating on one task (e.g., wavefront)
+  \item Benefits: Better resource utilization, more parallelism, better memory access patterns
+  \item Challenge: Requires algorithm restructuring (e.g., diagonal traversal)
+\end{itemize}
+\end{tcolorbox}
+
+\begin{tcolorbox}[colback=purple!10, title=Use Specialized Memory Types]
+"Do not rely on theoretical assumptions – experiment with novel techniques."
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+  \item Shared memory: Fast but limited, watch for bank conflicts
+  \item Texture memory: Great for spatial locality and random access patterns
+  \item Constant memory: Perfect for small read-only data needed by all threads
+  \item Register memory: Fastest, but limited and harder to use for arrays
+\end{itemize}
+\end{tcolorbox}
+
+\textbf{Performance Comparison:}
+\begin{center}
+\begin{tabular}{|l|r|r|}
+\hline
+\textbf{Implementation} & \textbf{Time (ms)} & \textbf{GCUPS} \\
+\hline
+CPU (single-thread) & 92,000 & 0.19 \\
+CPU (32 threads) & 2,900 & 6.0 \\
+GPU naive global memory & 30,000 & 0.6 \\
+GPU local memory & 2,700 & 6.4 \\
+GPU interleaved global memory & 2,700 & 6.4 \\
+GPU shared memory & 630 & 27.4 \\
+GPU wavefront & 940 & 18.4 \\
+GPU wavefront + texture & 900 & 19.2 \\
+GPU wavefront + constant & 510 & 33.9 \\
+\hline
+\end{tabular}
+\end{center}
+
+\textbf{Future Optimizations:} Further improvements are possible by unrolling diagonal processing and using registers instead of shared memory, potentially reaching even higher performance.
+

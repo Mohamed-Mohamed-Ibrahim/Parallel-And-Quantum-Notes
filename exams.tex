@@ -1,0 +1,1073 @@
+\section{2023 Final}
+\subsection{Question 1: Multithreading}
+
+\subsubsection{Part (a) - OpenMP Matrix Multiplication [25 points]}
+
+\textbf{Question:} Write a parallel matrix-matrix multiplication algorithm using an OpenMP-like pseudo-code, state your time complexity, and speed up over serial.
+
+\textbf{Solution:}
+
+\begin{lstlisting}[ caption=OpenMP Parallel Matrix Multiplication]
+#include <omp.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+void parallel_matrix_multiply_openmp(double **A, double **B, double **C, int n) {
+    #pragma omp parallel for collapse(2)
+    for (int i = 0; i < n; i++) {
+        for (int j = 0; j < n; j++) {
+            C[i][j] = 0.0;
+            for (int k = 0; k < n; k++) {
+                C[i][j] += A[i][k] * B[k][j];
+            }
+        }
+    }
+}
+\end{lstlisting}
+
+\textbf{Analysis:}
+\begin{itemize}
+    \item \textbf{Time Complexity:} $O(n^3/p)$ where $p$ is the number of processors
+    \item \textbf{Serial Time:} $O(n^3)$
+    \item \textbf{Parallel Time:} $O(n^3/p)$ (assuming perfect load balancing)
+    \item \textbf{Speedup:} $S = \frac{T_{serial}}{T_{parallel}} = \frac{O(n^3)}{O(n^3/p)} = p$ (ideal speedup)
+    \item \textbf{Efficiency:} $E = \frac{S}{p} = 1$ (ideal efficiency)
+\end{itemize}
+
+\subsubsection{Part (b) - Tiled Matrix Multiplication [30 points]}
+
+\textbf{Question:} For improving cache performance for matrix multiplication, tiling is usually used. A tile is a small block for size $t \times t$ elements such that $t$ divides the matrix width and height. Write a multithreaded pseudo-code for titled matrix multiplication. Estimate the performance improvement compared to the OpenMP implementation above, assuming that the cache size is $8t^2$ and the matrix dimensions are multiple of $t$ and much larger than $t$.
+
+\textbf{Solution:}
+
+\begin{lstlisting}[ caption=Tiled Matrix Multiplication]
+void tiled_matrix_multiply(double **A, double **B, double **C, int n, int tile_size) {
+    #pragma omp parallel for collapse(2)
+    for (int ii = 0; ii < n; ii += tile_size) {
+        for (int jj = 0; jj < n; jj += tile_size) {
+            for (int kk = 0; kk < n; kk += tile_size) {
+                // Process tile
+                int i_end = (ii + tile_size < n) ? ii + tile_size : n;
+                int j_end = (jj + tile_size < n) ? jj + tile_size : n;
+                int k_end = (kk + tile_size < n) ? kk + tile_size : n;
+                
+                for (int i = ii; i < i_end; i++) {
+                    for (int j = jj; j < j_end; j++) {
+                        double sum = 0.0;
+                        for (int k = kk; k < k_end; k++) {
+                            sum += A[i][k] * B[k][j];
+                        }
+                        if (kk == 0) C[i][j] = sum;
+                        else C[i][j] += sum;
+                    }
+                }
+            }
+        }
+    }
+}
+\end{lstlisting}
+
+\textbf{Performance Analysis:}
+\begin{itemize}
+    \item \textbf{Cache Misses (Non-tiled):} $O(n^3)$ cache misses
+    \item \textbf{Cache Misses (Tiled):} $O(n^3/t)$ cache misses
+    \item \textbf{Improvement Factor:} $t$ times fewer cache misses
+    \item \textbf{Memory Access Pattern:} Tiles of size $t \times t$ require $3t^2$ elements (from A, B, C matrices)
+    \item \textbf{Cache Requirement:} With cache size $8t^2$, we can fit multiple tiles efficiently
+    \item \textbf{Expected Speedup:} $2-5\times$ improvement depending on cache hierarchy and $t$ value
+\end{itemize}
+
+\subsubsection{Part (c) - Gaussian Elimination [5 points]}
+
+\textbf{Question:} The figure above shows the typical computation stage for the well-known Gaussian elimination algorithm for a square matrix of $n \times n$. The algorithm starts at $k = 1$ and finishes at $k = n$; at each stage, a submatrix is active, and its elements are updated (the grey area in the above figure). Write a corresponding parallel algorithm using either OpenMP or multithreading pseudocode. Comment on the time complexity of your algorithm.
+
+\textbf{Solution:}
+
+\begin{lstlisting}[ caption=Parallel Gaussian Elimination]
+void parallel_gaussian_elimination(double **A, double *b, int n) {
+    for (int k = 0; k < n-1; k++) {
+        // Find pivot (sequential part)
+        int pivot_row = k;
+        for (int i = k+1; i < n; i++) {
+            if (fabs(A[i][k]) > fabs(A[pivot_row][k])) {
+                pivot_row = i;
+            }
+        }
+        
+        // Swap rows if needed (sequential)
+        if (pivot_row != k) {
+            double *temp_row = A[k];
+            A[k] = A[pivot_row];
+            A[pivot_row] = temp_row;
+            
+            double temp_b = b[k];
+            b[k] = b[pivot_row];
+            b[pivot_row] = temp_b;
+        }
+        
+        // Parallel elimination step
+        #pragma omp parallel for
+        for (int i = k+1; i < n; i++) {
+            double factor = A[i][k] / A[k][k];
+            for (int j = k; j < n; j++) {
+                A[i][j] -= factor * A[k][j];
+            }
+            b[i] -= factor * b[k];
+        }
+    }
+}
+\end{lstlisting}
+
+\textbf{Time Complexity Analysis:}
+\begin{itemize}
+    \item \textbf{Sequential Complexity:} $O(n^3)$
+    \item \textbf{Parallel Complexity:} $O(n^3/p + n^2)$ where $p$ is number of processors
+    \item \textbf{Limitation:} Pivot selection and row swapping are inherently sequential
+    \item \textbf{Parallelizable Work:} Row elimination operations in each iteration
+    \item \textbf{Speedup:} Limited by Amdahl's law due to sequential portions
+\end{itemize}
+
+\subsubsection{Part (d) - Cache-Oblivious Gaussian Elimination [5 points]}
+
+\textbf{Question:} Assume that we do not know the cache size of the underlying parallel platform; write a parallel Gaussian elimination pseudo-code that would still result in optimal cache performance.
+
+\textbf{Solution:}
+
+\begin{lstlisting}[ caption=Cache-Oblivious Gaussian Elimination Pseudocode]
+ALGORITHM: Cache-Oblivious Gaussian Elimination
+INPUT: Matrix A[n][n], vector b[n]
+OUTPUT: Upper triangular system
+
+PROCEDURE gaussian_elimination_recursive(A, b, start_row, end_row, start_col, end_col):
+    IF end_row - start_row <= THRESHOLD:
+        // Base case: use standard Gaussian elimination
+        standard_gaussian_elimination(A, b, start_row, end_row, start_col, end_col)
+        RETURN
+    
+    mid_row = (start_row + end_row) / 2
+    mid_col = (start_col + end_col) / 2
+    
+    // Phase 1: Eliminate upper-left block
+    gaussian_elimination_recursive(A, b, start_row, mid_row, start_col, mid_col)
+    
+    // Phase 2: Update other blocks in parallel
+    PARALLEL SECTIONS:
+        SECTION 1:
+            // Update upper-right block
+            update_block(A, start_row, mid_row, mid_col, end_col)
+        SECTION 2:
+            // Update lower-left block  
+            update_block(A, mid_row, end_row, start_col, mid_col)
+    
+    // Phase 3: Eliminate lower-right block
+    gaussian_elimination_recursive(A, b, mid_row, end_row, mid_col, end_col)
+
+PROCEDURE update_block(A, row_start, row_end, col_start, col_end):
+    // Apply elimination operations to specified block
+    FOR i = row_start TO row_end:
+        FOR j = col_start TO col_end:
+            // Update A[i][j] based on elimination operations
+            A[i][j] = compute_updated_value(A, i, j)
+\end{lstlisting}
+
+\textbf{Cache-Oblivious Properties:}
+\begin{itemize}
+    \item \textbf{Recursive Structure:} Automatically adapts to cache hierarchy
+    \item \textbf{Cache Complexity:} $O(n^3/B + n^2/\sqrt{M})$ where $B$ is block size, $M$ is cache size
+    \item \textbf{No Cache Parameters:} Algorithm doesn't need to know cache size
+    \item \textbf{Optimal Performance:} Achieves optimal cache performance for any cache hierarchy
+    \item \textbf{Parallel Efficiency:} Maintains parallelism while optimizing cache usage
+\end{itemize}
+
+\subsection{Question 2: Data Parallelism}
+
+\subsubsection{Part (a) - GPU Thread Indexing [10 points]}
+
+\textbf{Question:} If we need to use each CPU thread to calculate one output element of a vector addition, what would be the expression for mapping the thread/block indices to the data index? Explain.
+
+Given options:
+\begin{itemize}
+    \item (A) $i = \text{threadIdx.x} + \text{threadIdx.y}$
+    \item (B) $i = \text{blockIdx.x} + \text{threadIdx.x}$
+    \item (C) $i = \text{blockIdx.x} \times \text{blockDim.x} + \text{threadIdx.x}$
+    \item (D) $i = \text{blockIdx.x} \times \text{threadIdx.x}$
+\end{itemize}
+
+\textbf{Solution:}
+
+\textbf{Answer: (C)} $i = \text{blockIdx.x} \times \text{blockDim.x} + \text{threadIdx.x}$
+
+\textbf{Explanation:}
+\begin{itemize}
+    \item \textbf{Option (A):} Incorrect - Only uses thread indices within a block, ignoring block position
+    \item \textbf{Option (B):} Incorrect - Doesn't account for block size, causing index overlap
+    \item \textbf{Option (C):} Correct - Properly calculates global thread index:
+        \begin{itemize}
+            \item $\text{blockIdx.x} \times \text{blockDim.x}$: Offset due to previous blocks
+            \item $+ \text{threadIdx.x}$: Position within current block
+        \end{itemize}
+    \item \textbf{Option (D):} Incorrect - Multiplication instead of proper offset calculation
+\end{itemize}
+
+\textbf{Example:} With blocks of size 256:
+\begin{itemize}
+    \item Block 0, Thread 5: $i = 0 \times 256 + 5 = 5$
+    \item Block 1, Thread 5: $i = 1 \times 256 + 5 = 261$
+    \item Block 2, Thread 100: $i = 2 \times 256 + 100 = 612$
+\end{itemize}
+
+\subsubsection{Part (b) - Vector Dot Product [10 points]}
+
+\textbf{Question:} Write a vector pseudo-code for computing the dot product operation between 2 pairs of vectors, each of length $n$ mentioning the time complexity of your algorithm.
+
+\textbf{Solution:}
+
+\begin{lstlisting}[ caption=GPU Vector Dot Product Kernel]
+__global__ void dot_product_kernel(float *a, float *b, float *partial_sums, int n) {
+    __shared__ float shared_data[BLOCK_SIZE]; // Shared memory for reduction
+    
+    int tid = threadIdx.x;
+    int global_id = blockIdx.x * blockDim.x + threadIdx.x;
+    
+    // Step 1: Load data and perform element-wise multiplication
+    if (global_id < n) {
+        shared_data[tid] = a[global_id] * b[global_id];
+    } else {
+        shared_data[tid] = 0.0f;
+    }
+    
+    __syncthreads();
+    
+    // Step 2: Parallel reduction in shared memory
+    for (int stride = blockDim.x / 2; stride > 0; stride >>= 1) {
+        if (tid < stride) {
+            shared_data[tid] += shared_data[tid + stride];
+        }
+        __syncthreads();
+    }
+    
+    // Step 3: Write block result to global memory
+    if (tid == 0) {
+        partial_sums[blockIdx.x] = shared_data[0];
+    }
+}
+
+// Host code to complete the dot product
+float compute_dot_product(float *a, float *b, int n) {
+    int num_blocks = (n + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    float *partial_sums;
+    
+    // Allocate memory for partial sums
+    cudaMalloc(&partial_sums, num_blocks * sizeof(float));
+    
+    // Launch kernel
+    dot_product_kernel<<<num_blocks, BLOCK_SIZE>>>(a, b, partial_sums, n);
+    
+    // Reduce partial sums on CPU (or recursively on GPU)
+    float result = 0.0f;
+    float *host_partials = (float*)malloc(num_blocks * sizeof(float));
+    cudaMemcpy(host_partials, partial_sums, num_blocks * sizeof(float), 
+               cudaMemcpyDeviceToHost);
+    
+    for (int i = 0; i < num_blocks; i++) {
+        result += host_partials[i];
+    }
+    
+    free(host_partials);
+    cudaFree(partial_sums);
+    return result;
+}
+\end{lstlisting}
+
+\textbf{Time Complexity Analysis:}
+\begin{itemize}
+    \item \textbf{Parallel Multiplication:} $O(1)$ with $n$ threads
+    \item \textbf{Reduction per Block:} $O(\log(\text{BLOCK\_SIZE}))$
+    \item \textbf{Final Reduction:} $O(\text{num\_blocks})$ on CPU
+    \item \textbf{Overall Complexity:} $O(n/p + \log p)$ where $p$ is number of threads
+    \item \textbf{Work Complexity:} $O(n)$ (work-efficient)
+    \item \textbf{Step Complexity:} $O(\log n)$ (span-efficient)
+\end{itemize}
+
+\subsubsection{Part (c) - Simple GPU Prefix Sum [10 points]}
+
+\textbf{Question:} Write a simple GPU pseudo-code for performing parallel prefix sum.
+
+\textbf{Solution:}
+
+\begin{lstlisting}[ caption=Simple GPU Prefix Sum (Naive Implementation)]
+__global__ void naive_prefix_sum(float *input, float *output, int n) {
+    int tid = blockIdx.x * blockDim.x + threadIdx.x;
+    
+    if (tid < n) {
+        float sum = 0.0f;
+        // Each thread computes prefix sum up to its position
+        for (int i = 0; i <= tid; i++) {
+            sum += input[i];
+        }
+        output[tid] = sum;
+    }
+}
+
+// Alternative: Block-wise prefix sum with shared memory
+__global__ void block_prefix_sum(float *input, float *output, int n) {
+    __shared__ float shared_data[BLOCK_SIZE];
+    
+    int tid = threadIdx.x;
+    int global_id = blockIdx.x * blockDim.x + threadIdx.x;
+    
+    // Load data into shared memory
+    if (global_id < n) {
+        shared_data[tid] = input[global_id];
+    } else {
+        shared_data[tid] = 0.0f;
+    }
+    
+    __syncthreads();
+    
+    // Up-sweep phase (build sum tree)
+    for (int stride = 1; stride < blockDim.x; stride *= 2) {
+        if ((tid + 1) % (stride * 2) == 0) {
+            shared_data[tid] += shared_data[tid - stride];
+        }
+        __syncthreads();
+    }
+    
+    // Down-sweep phase (distribute sums)
+    if (tid == 0) {
+        shared_data[blockDim.x - 1] = 0; // Exclusive scan
+    }
+    
+    for (int stride = blockDim.x / 2; stride > 0; stride /= 2) {
+        __syncthreads();
+        if ((tid + 1) % (stride * 2) == 0) {
+            float temp = shared_data[tid - stride];
+            shared_data[tid - stride] = shared_data[tid];
+            shared_data[tid] += temp;
+        }
+    }
+    
+    __syncthreads();
+    
+    // Write result back to global memory
+    if (global_id < n) {
+        output[global_id] = shared_data[tid];
+    }
+}
+\end{lstlisting}
+
+\textbf{Complexity Analysis:}
+\begin{itemize}
+    \item \textbf{Naive Version:}
+        \begin{itemize}
+            \item Time Complexity: $O(n)$ per thread, $O(n^2)$ total work
+            \item Not work-efficient (does more work than sequential)
+        \end{itemize}
+    \item \textbf{Block-wise Version:}
+        \begin{itemize}
+            \item Time Complexity: $O(\log n)$ per block
+            \item Work Complexity: $O(n)$ (work-efficient within blocks)
+            \item Requires additional step to handle inter-block dependencies
+        \end{itemize}
+\end{itemize}
+
+\subsubsection{Part (d) - Cost-Optimal Prefix Sum [5 points]}
+
+\textbf{Question:} Modify your algorithm above (c) to be cost-optimal.
+
+\textbf{Solution:}
+
+\begin{lstlisting}[ caption=Cost-Optimal Prefix Sum (Blelloch Scan)]
+__global__ void work_efficient_scan_up_sweep(float *data, int n, int stride) {
+    int tid = blockIdx.x * blockDim.x + threadIdx.x;
+    int index = (tid + 1) * stride * 2 - 1;
+    
+    if (index < n && index - stride >= 0) {
+        data[index] += data[index - stride];
+    }
+}
+
+__global__ void work_efficient_scan_down_sweep(float *data, int n, int stride) {
+    int tid = blockIdx.x * blockDim.x + threadIdx.x;
+    int index = (tid + 1) * stride * 2 - 1;
+    
+    if (index < n && index - stride >= 0) {
+        float temp = data[index - stride];
+        data[index - stride] = data[index];
+        data[index] += temp;
+    }
+}
+
+void cost_optimal_prefix_sum(float *data, int n) {
+    // Up-sweep phase: build sum tree
+    for (int stride = 1; stride < n; stride *= 2) {
+        int num_threads = n / (stride * 2);
+        if (num_threads > 0) {
+            int blocks = (num_threads + 255) / 256;
+            work_efficient_scan_up_sweep<<<blocks, 256>>>(data, n, stride);
+            cudaDeviceSynchronize();
+        }
+    }
+    
+    // Set last element to 0 for exclusive scan
+    float zero = 0.0f;
+    cudaMemcpy(&data[n-1], &zero, sizeof(float), cudaMemcpyHostToDevice);
+    
+    // Down-sweep phase: distribute sums
+    for (int stride = n/2; stride > 0; stride /= 2) {
+        int num_threads = n / (stride * 2);
+        if (num_threads > 0) {
+            int blocks = (num_threads + 255) / 256;
+            work_efficient_scan_down_sweep<<<blocks, 256>>>(data, n, stride);
+            cudaDeviceSynchronize();
+        }
+    }
+}
+
+// Multi-block version for large arrays
+__global__ void block_scan_kernel(float *input, float *output, float *block_sums, int n) {
+    __shared__ float shared_data[BLOCK_SIZE];
+    
+    int tid = threadIdx.x;
+    int global_id = blockIdx.x * blockDim.x + threadIdx.x;
+    
+    // Load and perform block-level scan
+    if (global_id < n) {
+        shared_data[tid] = input[global_id];
+    } else {
+        shared_data[tid] = 0.0f;
+    }
+    
+    // Perform Blelloch scan within block
+    __syncthreads();
+    
+    // Up-sweep
+    for (int stride = 1; stride < blockDim.x; stride *= 2) {
+        int index = (tid + 1) * stride * 2 - 1;
+        if (index < blockDim.x) {
+            shared_data[index] += shared_data[index - stride];
+        }
+        __syncthreads();
+    }
+    
+    // Store block sum
+    if (tid == 0) {
+        block_sums[blockIdx.x] = shared_data[blockDim.x - 1];
+        shared_data[blockDim.x - 1] = 0;
+    }
+    
+    // Down-sweep
+    for (int stride = blockDim.x / 2; stride > 0; stride /= 2) {
+        __syncthreads();
+        int index = (tid + 1) * stride * 2 - 1;
+        if (index < blockDim.x) {
+            float temp = shared_data[index - stride];
+            shared_data[index - stride] = shared_data[index];
+            shared_data[index] += temp;
+        }
+    }
+    
+    __syncthreads();
+    
+    if (global_id < n) {
+        output[global_id] = shared_data[tid];
+    }
+}
+\end{lstlisting}
+
+\textbf{Cost-Optimal Analysis:}
+\begin{itemize}
+    \item \textbf{Work Complexity:} $O(n)$ - same as sequential algorithm
+    \item \textbf{Step Complexity:} $O(\log n)$ - logarithmic parallel depth
+    \item \textbf{Cost:} $O(n \log n / p + \log n) = O(n)$ when $p = O(n/\log n)$
+    \item \textbf{Work-Efficiency:} Yes - total work equals sequential work
+    \item \textbf{Optimality:} Achieves optimal $O(n)$ work with $O(\log n)$ span
+    \item \textbf{Space Complexity:} $O(n)$ - in-place algorithm
+\end{itemize}
+
+\textbf{Key Improvements over Naive Version:}
+\begin{enumerate}
+    \item \textbf{Work-Efficient:} Reduces work from $O(n^2)$ to $O(n)$
+    \item \textbf{Two-Phase Algorithm:} Up-sweep builds partial sums, down-sweep distributes them
+    \item \textbf{Logarithmic Depth:} Maintains $O(\log n)$ parallel time
+    \item \textbf{Multi-Block Support:} Handles arrays larger than single block size
+    \item \textbf{Memory Efficient:} Can be implemented in-place
+\end{enumerate}
+
+\section{2022 Summer Final}
+
+
+\subsection{Question 1: Modern Architectures}
+
+\textbf{Vectorized Jacobi 1D Stencil}
+
+A simple 1D Jacobi 5-point stencil is implemented as follows:
+
+\begin{lstlisting}[language=C++]
+for (uint64_t t = 0; t < T; t++) {
+  for (uint64_t i = 1; i < N-1; i++)
+    for (uint64_t j = 1; j < N-1; j++)
+      B[i][j] = 0.33*(A[i-2][j] + A[i][j] + A[i+2][j] + A[i][j-1] + A[i][j+1]);
+  for (uint64_t i = 1; i < N-1; i++)
+    for (uint64_t j = 1; j < N-1; j++)
+      A[i][j] = B[i][j];
+}
+\end{lstlisting}
+
+\textbf{a. [E][35] Analyze the data dependencies in the sequential code.}
+
+In the first inner loop, there are no loop-carried dependencies as each \texttt{B[i][j]} is computed from elements of \texttt{A} which remain unchanged during the loop iterations. However, the second inner loop must wait for the first inner loop to complete because it updates \texttt{A[i][j]} with values from \texttt{B[i][j]}, which are used in the next iteration of the outer \texttt{t} loop.
+
+\textbf{b. [I][50] Propose a data layout transformation that allows for an efficient vectorized implementation.}
+
+To enable efficient vectorization, transform the data layout from Array of Structures (AoS) to Structure of Arrays (SoA). This allows contiguous memory access for \texttt{A[i-2][j]}, \texttt{A[i][j]}, \texttt{A[i+2][j]}, \texttt{A[i][j-1]}, and \texttt{A[i][j+1]}, which can be loaded into vector registers, added, multiplied by 0.33, and stored into \texttt{B[i][j]}.
+
+\textbf{c. [D][10] Which intrinsics are required for your vectorized implementation?}
+
+The following SIMD intrinsics are required:
+\begin{itemize}
+  \item \texttt{\_\_mm256\_load\_ps}: Load contiguous data into vector registers.
+  \item \texttt{\_\_mm256\_mul\_ps}: Multiply vectors by 0.33.
+  \item \texttt{\_\_mm256\_fmadd\_ps}: Perform fused multiply-add operations.
+  \item \texttt{\_\_mm256\_store\_ps}: Store results back to memory.
+\end{itemize}
+
+\textbf{d. [H][5] Write a parallel pseudocode that combines multiprocessing and GPU.}
+
+\begin{lstlisting}[language=C++, caption={Parallel Pseudocode with GPU}]
+template<typename index_t, typename value_t> __global__
+void jacobi(value_t* A, index_t n) {
+  int row = blockIdx.x * blockDim.x + threadIdx.x;
+  int col = blockIdx.y * blockDim.y + threadIdx.y;
+  int width = gridDim.x * blockDim.x;
+  B[row*width + col] = 0.33 * (A[row*width + col] + A[(row-1)*width + col] +
+                               A[(row+1)*width + col] + A[row*width + col-1] +
+                               A[row*width + col+1]);
+  __syncthreads();
+  A[row*width + col] = B[row*width + col];
+}
+\end{lstlisting}
+
+\subsection{Question 2: Multithreading}
+
+\textbf{a. [E][35] Write a multithreaded pseudo-code for computing the dot product of two vectors of length n.}
+
+\begin{lstlisting}[language=C++, caption={Multithreaded Dot Product}]
+template<typename value_t, typename index_t>
+void dotProduct(std::vector<value_t>& A, std::vector<value_t>& B, std::vector<value_t>& C, index_t n, index_t num_threads) {
+  bool firstIteration = true;
+  auto cyclic = [&] (const index_t& id) -> void {
+    for (index_t i = id; i < ceil(n/2); i += num_threads) {
+      if (!firstIteration)
+        C[i] = C[i] + C[n-i-1];
+      else
+        C[i] = A[i] * B[i] + A[n-i-1] * B[n-i-1];
+    }
+  };
+  std::vector<std::thread> threads;
+  while (n > 1) {
+    for (index_t id = 0; id < num_threads; id++)
+      threads.emplace_back(cyclic, id);
+    for (auto& thread : threads)
+      thread.join();
+    threads.clear();
+    n = ceil(n/2);
+    firstIteration = false;
+  }
+  std::cout << "Dot product " << C[0] << std::endl;
+}
+\end{lstlisting}
+
+\textbf{b. [I][50] Write a multithreaded pseudo-code for computing the minimum number out of a list of n numbers.}
+
+\begin{lstlisting}[language=C++, caption={Multithreaded Minimum}]
+template<typename value_t, typename index_t>
+void getMin(std::vector<value_t>& A, index_t n, index_t num_threads) {
+  auto cyclic = [&] (const index_t& id) -> void {
+    for (index_t i = id; i < ceil(n/2); i += num_threads)
+      A[i] = min(A[i], A[n-i-1]);
+  };
+  std::vector<std::thread> threads;
+  while (n > 1) {
+    for (index_t id = 0; id < num_threads; id++)
+      threads.emplace_back(cyclic, id);
+    for (auto& thread : threads)
+      thread.join();
+    threads.clear();
+    n = ceil(n/2);
+  }
+  std::cout << "Minimum number is " << A[0] << std::endl;
+}
+\end{lstlisting}
+
+\textbf{c. [D][10] Write a pseudo-code to implement the described custom join-method.}
+
+\begin{lstlisting}[language=C++, caption={Custom Join with Condition Variables}]
+int main() {
+  std::mutex mutex;
+  std::condition_variable cv;
+  bool done = false;
+  auto child = [&] () -> void {
+    std::cout << "child" << std::endl;
+    std::unique_lock<std::mutex> unique_lock(mutex);
+    done = true;
+    cv.notify_one();
+  };
+  auto custom_join = [&] () -> void {
+    std::unique_lock<std::mutex> unique_lock(mutex);
+    cv.wait(unique_lock, [&](){ return done; });
+  };
+  std::thread thread(child);
+  custom_join();
+  std::cout << "parent" << std::endl;
+}
+\end{lstlisting}
+
+\textbf{d. [H][5] Implement a custom join-method using one-shot synchronization.}
+
+\begin{lstlisting}[language=C++, caption={Custom Join with One-Shot Synchronization}]
+int main() {
+  std::promise<void> promise;
+  auto future = promise.get_future();
+  auto child = [&] () -> void {
+    std::cout << "child" << std::endl;
+    promise.set_value();
+  };
+  auto custom_join = [&] () -> void {
+    future.get();
+  };
+  std::thread thread(child);
+  custom_join();
+  std::cout << "parent" << std::endl;
+}
+\end{lstlisting}
+
+\subsection{Question 3: OpenMP}
+
+\textbf{a. [E][35] Augment the following sequential code with OpenMP pragmas if applicable.}
+
+\begin{lstlisting}[language=C++]
+value_t result = 1;
+for (i = 0; i < N; i++)
+  result = result + v[i] + result * v[i];
+\end{lstlisting}
+
+The loop has a data dependency because each iteration updates \texttt{result} using the previous value of \texttt{result}. This prevents straightforward parallelization. However, a custom reduction can be defined for the operation \texttt{a(x, y) = x + y + x * y} with neutral element 0.
+
+\begin{lstlisting}[language=C++, caption={OpenMP Custom Reduction}]
+struct binop {
+  static int neutral = 0;
+  int operator() (const int& lhs, const int& rhs) const {
+    return lhs + rhs + lhs * rhs;
+  }
+};
+
+int main() {
+  #pragma omp declare reduction(custom_op: int: omp_out = binop()(omp_out, omp_in)) initializer (omp_priv = binop::neutral)
+  int result = 1;
+  #pragma omp parallel for reduction(custom_op: result)
+  for (int i = 0; i < N; i++)
+    result = result + v[i] + result * v[i];
+}
+\end{lstlisting}
+
+\textbf{b. [I][50] Parallelize the following loop using OpenMP.}
+
+\begin{lstlisting}[language=C++]
+for (unsigned int k = 0; k < N; k++)
+  X[k] = Riemann_Zeta(2, k);
+\end{lstlisting}
+
+There are no data dependencies between iterations of the outer loop since each \texttt{X[k]} is independent. The inner loops in \texttt{Riemann\_Zeta} have a shared variable \texttt{result}, requiring a reduction.
+
+\begin{lstlisting}[language=C++, caption={Parallelized Riemann Zeta}]
+#pragma omp parallel for
+for (unsigned int k = 0; k < N; k++) {
+  double result = 0.0;
+  #pragma omp parallel for collapse(2) reduction(+:result)
+  for (int i = 1; i < k; i++)
+    for (int j = 1; j < k; j++)
+      result += (2*(i&1)-1)/pow(i+j, 2);
+  X[k] = result*pow(2, 2);
+}
+\end{lstlisting}
+
+\textbf{c. [D][10] Elaborate on the load balancing of the individual threads.}
+
+Threads processing larger \texttt{k} values perform more work due to the nested loops in \texttt{Riemann\_Zeta}, leading to load imbalance. Thread \texttt{k} does more work than thread \texttt{k-1}.
+
+\textbf{d. [H][5] Discuss different scheduling modes and expected runtimes.}
+
+\begin{itemize}
+  \item \textbf{Static mode (default chunk size)}: Block distribution leads to load imbalance since larger \texttt{k} values require more computations (poor runtime).
+  \item \textbf{Static mode (chunk size = 1)}: Cyclic distribution improves balance as iterations are interleaved (better runtime).
+  \item \textbf{Dynamic mode}: Chunks are assigned as threads become available, reducing idle time (better runtime).
+  \item \textbf{Guided mode}: Decreasing chunk sizes are dynamically assigned, balancing load effectively (better runtime).
+\end{itemize}
+
+\subsection{Question 4: CUDA and MPI}
+
+\textbf{a. [E][35] Write a CUDA pseudo-code that computes the sum of two vectors.}
+
+\begin{lstlisting}[language=C++, caption={CUDA Vector Sum}]
+template<typename index_t, typename value_t> __global__
+void compute_vector_sum(value_t* x, value_t* y, value_t* z, index_t num_entries) {
+  const auto thid = blockDim.x * blockIdx.x + threadIdx.x;
+  if (thid < num_entries)
+    z[thid] = x[thid] + y[thid];
+}
+
+int main() {
+  cudaSetDevice(0);
+  constexpr uint64_t num_entries;
+  float *X = nullptr, *Y = nullptr, *Z = nullptr;
+  cudaMalloc(&X, sizeof(float)*num_entries);
+  cudaMalloc(&Y, sizeof(float)*num_entries);
+  cudaMalloc(&Z, sizeof(float)*num_entries);
+  cudaMemcpy(X, x, sizeof(float)*num_entries, cudaMemcpyHostToDevice);
+  cudaMemcpy(Y, y, sizeof(float)*num_entries, cudaMemcpyHostToDevice);
+  cudaMemcpy(Z, z, sizeof(float)*num_entries, cudaMemcpyHostToDevice);
+  compute_vector_sum<<<SDIV(num_entries, 32), 32>>>(X, Y, Z, num_entries);
+}
+\end{lstlisting}
+
+CUDA is beneficial as each element is computed independently by a thread, achieving significant speedup over sequential CPU execution, despite memory transfer overhead.
+
+\textbf{b. [I][50] Repeat the above question using MPI.}
+
+\begin{lstlisting}[language=C++, caption={MPI Vector Sum}]
+#include <mpi.h>
+
+void mpiVectorSum(float* x, float* y, float* z, int n, int rank, int size) {
+  int chunkSize = n / size;
+  int start = rank * chunkSize;
+  int end = (rank == size - 1) ? n : start + chunkSize;
+  for (int i = start; i < end; i++)
+    z[i] = x[i] + y[i];
+  MPI_Gather(z + start, chunkSize, MPI_FLOAT, z, chunkSize, MPI_FLOAT, 0, MPI_COMM_WORLD);
+}
+
+int main(int argc, char** argv) {
+  MPI_Init(&argc, &argv);
+  int rank, size;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  MPI_Comm_size(MPI_COMM_WORLD, &size);
+  mpiVectorSum(x, y, z, n, rank, size);
+  MPI_Finalize();
+  return 0;
+}
+\end{lstlisting}
+
+MPI leverages distributed memory parallelism, effective for large vectors across multiple nodes, though communication overhead impacts performance.
+
+\textbf{c. [D][10] Write a CUDA pseudo-code for finding the maximum number in a list of n numbers.}
+
+\begin{lstlisting}[language=C++, caption={CUDA Max Number}]
+template<typename index_t, typename value_t> __global__
+void max(value_t* A, index_t n) {
+  int thid = blockIdx.x * blockDim.x + threadIdx.x;
+  int end = n;
+  while (end > 1 && thid < ceil(end / 2)) {
+    A[thid] = max(A[thid], A[end - thid - 1]);
+    __syncthreads();
+    end = ceil(end / 2);
+  }
+}
+\end{lstlisting}
+
+\textbf{d. [H][5] Write a combined MPI and CUDA pseudo-code for the above question.}
+
+\begin{lstlisting}[language=C++, caption={MPI + CUDA Max Number}]
+#include <mpi.h>
+
+void mpiCudaMax(float* data, float* globalMax, int n, int rank, int size) {
+  int chunkSize = n / size;
+  int start = rank * chunkSize;
+  int end = (rank == size - 1) ? n : start + chunkSize;
+  int local_n = end - start;
+  float* localData = data + start;
+  float localMax;
+  // Use CUDA to find max on local chunk
+  max<<<SDIV(local_n, 32), 32>>>(localData, local_n);
+  cudaMemcpy(&localMax, localData, sizeof(float), cudaMemcpyDeviceToHost);
+  // Reduce local max values to global max on rank 0
+  MPI_Reduce(&localMax, globalMax, 1, MPI_FLOAT, MPI_MAX, 0, MPI_COMM_WORLD);
+}
+
+int main(int argc, char** argv) {
+  MPI_Init(&argc, &argv);
+  int rank, size;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  MPI_Comm_size(MPI_COMM_WORLD, &size);
+  float globalMax;
+  mpiCudaMax(data, &globalMax, n, rank, size);
+  if (rank == 0)
+    printf("Maximum number is %f\n", globalMax);
+  MPI_Finalize();
+  return 0;
+}
+\end{lstlisting}
+
+\section{2022 fall Final}
+
+\includegraphics[width=\linewidth]{Hypertree.png}
+\subsection{Part (a): Ring Topology Broadcast Algorithm}
+\textbf{Problem:} Assume that we have a ring topology for a computing system, develop a parallel broadcast algorithm such that processor 0 sends a message to all other processors.\\
+\textbf{Solution:}
+In a ring topology with $p$ processors (numbered 0 to $p-1$), the broadcast algorithm works as follows:
+\begin{lstlisting}[ caption=Ring Broadcast Algorithm - Pseudocode]
+ALGORITHM Ring_Broadcast(message, p)
+INPUT: message (data to broadcast), p (number of processors)
+OUTPUT: All processors receive the message
+BEGIN
+// Processor 0 initiates broadcast
+IF processor_id == 0 THEN
+SEND message TO processor 1
+END IF
+// Message propagation around the ring
+FOR i = 1 TO p-1 DO
+    IF processor_id == i THEN
+        RECEIVE message FROM processor (i-1) mod p
+        IF i != p-1 THEN
+            SEND message TO processor (i+1) mod p
+        END IF
+    END IF
+END FOR
+END
+\end{lstlisting}
+\begin{lstlisting}[ caption=Ring Broadcast - MPI Implementation]
+#include <mpi.h>
+#include <stdio.h>
+void ring_broadcast(void* data, int count, MPI_Datatype datatype,
+int root, MPI_Comm comm) {
+int rank, size;
+MPI_Comm_rank(comm, &rank);
+MPI_Comm_size(comm, &size);
+int next = (rank + 1) % size;
+int prev = (rank - 1 + size) % size;
+
+if (rank == root) {
+    // Root sends to next processor
+    MPI_Send(data, count, datatype, next, 0, comm);
+} else {
+    // Receive from previous processor
+    MPI_Recv(data, count, datatype, prev, 0, comm, MPI_STATUS_IGNORE);
+    
+    // Forward to next processor (except last one)
+    if (rank != (root - 1 + size) % size) {
+        MPI_Send(data, count, datatype, next, 0, comm);
+    }
+}
+}
+\end{lstlisting}
+\textbf{Time Complexity:}
+\begin{equation}
+T_{broadcast} = (p-1) \cdot (t_s + t_w \cdot m)
+\end{equation}
+where:
+\begin{itemize}
+\item $t_s$ = communication setup time (constant)
+\item $t_w$ = word communication time (constant)
+\item $m$ = message size
+\item The message traverses $p-1$ hops around the ring
+\end{itemize}
+\subsection{Part (b): Hypercube Analysis}
+\textbf{Problem:} Several parallel machines have used a hypertree network topology as interconnect. A hypertree of degree $k$ and depth $d$ can be described as a connection of a complete $k$-ary tree (front-view) and a bottom-up complete binary tree of depth $d$ (side-view). For $k = 3$ and $d = 2$, determine the degree, diameter, and bisection width of a hypertree of degree $k$ and depth $d$.
+\textbf{Solution:}
+Given: $k = 3$, $d = 2$
+For a hypercube of dimension $d$:
+\textbf{Degree:} The degree of each node in a hypercube of dimension $d$ is $d$.
+\begin{equation}
+\text{Degree} = d = 2
+\end{equation}
+\textbf{Diameter:} The diameter of a hypercube of dimension $d$ is $d$.
+\begin{equation}
+\text{Diameter} = d = 2
+\end{equation}
+\textbf{Bisection Width:} For a hypercube of dimension $d$, the bisection width is $2^{d-1}$.
+\begin{equation}
+\text{Bisection Width} = 2^{d-1} = 2^{2-1} = 2^1 = 2
+\end{equation}
+\textbf{Note:} This creates a 2-dimensional hypercube (4 nodes arranged in a square) where each node connects to 2 others, maximum distance between any two nodes is 2, and the minimum cut dividing the cube in half requires cutting 2 edges.
+\subsection{Part (c): All-to-All Communication}
+\textbf{Problem:} Assume that we have $p$ processors. Each processor needs to send a different message to each processor. In other words, each processor $i$ needs to send a message $m_{i,j}$ to processor $j$. Assume that communication time between two processors is given by $t_s + t_w \cdot m$ where $t_s$ is the communication setup time (constant), $m$ is the message size, and $t_w$ is the word communication time (constant).
+\subsubsection{Part I: Ring Topology Algorithm}
+\begin{lstlisting}[caption=Ring All-to-All Communication - Pseudocode]
+ALGORITHM Ring_All_to_All(p, messages)
+INPUT: p (number of processors), messages[i][j] (message from i to j)
+OUTPUT: All processors receive their destined messages
+BEGIN
+FOR round = 0 TO p-2 DO
+FOR EACH processor i IN PARALLEL DO
+// Calculate target processor for this round
+target = (i + round + 1) mod p
+        // Send message to next processor in ring
+        next_proc = (i + 1) mod p
+        SEND messages[i][target] TO next_proc
+        
+        // Receive message from previous processor
+        prev_proc = (i - 1 + p) mod p
+        RECEIVE message FROM prev_proc
+        
+        // Store or forward received message
+        IF message is for processor i THEN
+            STORE message locally
+        ELSE
+            ADD message to forwarding queue
+        END IF
+    END FOR
+END FOR
+END
+\end{lstlisting}
+\begin{lstlisting}[ caption=Ring All-to-All - MPI Implementation]
+void ring_alltoall(void* sendbuf, int sendcount, MPI_Datatype sendtype,
+void* recvbuf, int recvcount, MPI_Datatype recvtype,
+MPI_Comm comm) {
+int rank, size;
+MPI_Comm_rank(comm, &rank);
+MPI_Comm_size(comm, &size);
+int next = (rank + 1) % size;
+int prev = (rank - 1 + size) % size;
+
+// Copy own data
+memcpy((char*)recvbuf + rank * recvcount * sizeof_datatype,
+       (char*)sendbuf + rank * sendcount * sizeof_datatype,
+       sendcount * sizeof_datatype);
+
+// Ring algorithm: p-1 rounds
+for (int round = 0; round < size - 1; round++) {
+    int send_to = (rank + round + 1) % size;
+    int recv_from = (rank - round - 1 + size) % size;
+    
+    MPI_Sendrecv((char*)sendbuf + send_to * sendcount * sizeof_datatype,
+                 sendcount, sendtype, next, 0,
+                 (char*)recvbuf + recv_from * recvcount * sizeof_datatype,
+                 recvcount, recvtype, prev, 0,
+                 comm, MPI_STATUS_IGNORE);
+}
+}
+\end{lstlisting}
+\textbf{Time Complexity:}
+\begin{equation}
+T_{ring} = (p-1) \cdot (t_s + t_w \cdot m)
+\end{equation}
+\subsubsection{Part II: Mesh Topology Algorithm}
+\begin{lstlisting}[ caption=Mesh All-to-All Communication - Pseudocode]
+ALGORITHM Mesh_All_to_All(p, messages)
+INPUT: p processors in sqrt(p) x sqrt(p) mesh, messages[i][j]
+OUTPUT: All processors receive their destined messages
+BEGIN
+mesh_size = sqrt(p)
+// Phase 1: Row-wise all-to-all communication
+FOR EACH row r IN PARALLEL DO
+    FOR col_i = 0 TO mesh_size-1 DO
+        FOR col_j = 0 TO mesh_size-1 DO
+            IF col_i != col_j THEN
+                proc_i = r * mesh_size + col_i
+                proc_j = r * mesh_size + col_j
+                SEND messages[proc_i][proc_j] FROM proc_i TO proc_j
+            END IF
+        END FOR
+    END FOR
+END FOR
+
+// Phase 2: Column-wise all-to-all communication
+FOR EACH column c IN PARALLEL DO
+    FOR row_i = 0 TO mesh_size-1 DO
+        FOR row_j = 0 TO mesh_size-1 DO
+            IF row_i != row_j THEN
+                proc_i = row_i * mesh_size + c
+                proc_j = row_j * mesh_size + c
+                SEND messages[proc_i][proc_j] FROM proc_i TO proc_j
+            END IF
+        END FOR
+    END FOR
+END FOR
+END
+\end{lstlisting}
+\textbf{Time Complexity:}
+\begin{equation}
+T_{mesh} = 2(\sqrt{p} - 1) \cdot (t_s + t_w \cdot m \cdot \sqrt{p})
+\end{equation}
+\subsubsection{Part III: Hypercube Algorithm}
+\begin{lstlisting}[ caption=Hypercube All-to-All Communication - Pseudocode]
+ALGORITHM Hypercube_All_to_All(p, messages)
+INPUT: p = 2^d processors in d-dimensional hypercube, messages[i][j]
+OUTPUT: All processors receive their destined messages
+BEGIN
+d = log2(p)  // Hypercube dimension
+FOR dimension = 0 TO d-1 DO
+    FOR EACH processor i IN PARALLEL DO
+        // Find neighbor differing in bit position 'dimension'
+        neighbor = i XOR (1 << dimension)
+        
+        // Exchange message sets with neighbor
+        SEND local_message_set TO neighbor
+        RECEIVE remote_message_set FROM neighbor
+        
+        // Merge message sets
+        local_message_set = MERGE(local_message_set, remote_message_set)
+    END FOR
+END FOR
+
+// Distribute final messages to their destinations
+FOR EACH processor i IN PARALLEL DO
+    FOR EACH message m in local_message_set DO
+        IF m.destination == i THEN
+            DELIVER message m locally
+        END IF
+    END FOR
+END FOR
+END
+\end{lstlisting}
+\begin{lstlisting}[caption=Hypercube All-to-All - MPI Implementation]
+void hypercube_alltoall(void* sendbuf, int sendcount, MPI_Datatype sendtype,
+void* recvbuf, int recvcount, MPI_Datatype recvtype,
+MPI_Comm comm) {
+int rank, size;
+MPI_Comm_rank(comm, &rank);
+MPI_Comm_size(comm, &size);
+int d = 0;
+int temp = size;
+while (temp > 1) { temp >>= 1; d++; }  // Calculate log2(size)
+
+// Initialize with own data
+memcpy(recvbuf, sendbuf, size * sendcount * sizeof_datatype);
+
+// Hypercube algorithm: d dimensions
+for (int dim = 0; dim < d; dim++) {
+    int neighbor = rank ^ (1 << dim);
+    int block_size = 1 << dim;
+    
+    // Exchange data blocks
+    for (int block = 0; block < size; block += 2 * block_size) {
+        int send_offset, recv_offset;
+        
+        if (rank & (1 << dim)) {
+            send_offset = block;
+            recv_offset = block + block_size;
+        } else {
+            send_offset = block + block_size;
+            recv_offset = block;
+        }
+        
+        MPI_Sendrecv((char*)recvbuf + send_offset * sendcount * sizeof_datatype,
+                     block_size * sendcount, sendtype, neighbor, 0,
+                     (char*)recvbuf + recv_offset * recvcount * sizeof_datatype,
+                     block_size * recvcount, recvtype, neighbor, 0,
+                     comm, MPI_STATUS_IGNORE);
+    }
+}
+}
+\end{lstlisting}
+\textbf{Time Complexity:}
+\begin{equation}
+T_{hypercube} = d \cdot \left(t_s + t_w \cdot m \cdot \frac{p}{2}\right) = \log_2 p \cdot \left(t_s + t_w \cdot m \cdot \frac{p}{2}\right)
+\end{equation}
+\subsubsection{Complexity Comparison}
+\begin{align}
+T_{ring} &= O(p) \quad \text{(Linear in number of processors)} \
+T_{mesh} &= O(\sqrt{p}) \quad \text{(Square root of processors)} \
+T_{hypercube} &= O(\log p) \quad \text{(Logarithmic in processors)}
+\end{align}
+\textbf{Conclusion:} The hypercube topology provides the best asymptotic performance for all-to-all communication, with logarithmic time complexity compared to linear complexity for ring topology and square root complexity for mesh topology. The MPI implementations demonstrate how these algorithms can be realized in practice using point-to-point communication primitives.

@@ -1,0 +1,130 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage{amsmath}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{geometry}
+\usepackage{tocloft}
+\usepackage{tikz}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{booktabs}
+\usepackage{adjustbox} 
+\usepackage{enumitem}
+\usepackage{multirow}
+\usepackage{bbding,enumitem}
+\usepackage{authblk}
+\usepackage{amsmath}
+\usepackage{subcaption}
+\usepackage{graphicx}
+\usepackage{amsmath, amssymb, listings, color}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{enumitem}
+\usetikzlibrary{shapes,arrows,positioning}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{shapes,arrows,positioning}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage{hyperref} % Add this for clickable links
+\usepackage{bookmark} % Improves bookmark handling for PDF viewers
+\usetikzlibrary{arrows.meta, positioning, calc}
+\usetikzlibrary{shapes.geometric, arrows}
+\geometry{a4paper, margin=0.73in}
+\usepackage{float}      % To force figure placement
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codeblue}{rgb}{0.25,0.5,0.75}
+\definecolor{backcolour}{rgb}{1,1,1}
+\setlistdepth{300} % Set a higher nesting limit
+\usepackage[utf8]{inputenc}
+% \usepackage{qcircuit}
+\usepackage{float}
+\usepackage{braket}
+\usepackage{quantikz}  % quantum circuit drawing package
+\usepackage{physics}
+
+
+
+\lstdefinestyle{mystyle}{
+    backgroundcolor=\color{backcolour},   
+    commentstyle=\color{codegray},
+    keywordstyle=\color{magenta},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codeblue},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,         
+    breaklines=true,                 
+    captionpos=b,                    
+    keepspaces=true,                 
+    numbers=left,                    
+    numbersep=5pt,                  
+    showspaces=false,                
+    showstringspaces=false,
+    showtabs=false,                  
+    tabsize=2
+}
+% Define block styles
+\tikzstyle{startstop} = [rectangle, rounded corners, minimum width=3cm, minimum height=1cm, text centered, draw=black, fill=red!30]
+\tikzstyle{process} = [rectangle, minimum width=3cm, minimum height=1cm, text centered, draw=black, fill=blue!30]
+\tikzstyle{decision} = [diamond, minimum width=3cm, minimum height=1cm, text centered, draw=black, fill=green!30]
+\tikzstyle{arrow} = [thick,->,>=stealth]
+\newcommand{\diam}{\operatorname{diam}}
+\newcommand{\bw}{\operatorname{bw}}
+\newcommand{\Tser}{T_{\mathrm{ser}}}
+\newcommand{\Tpar}{T_{\mathrm{par}}}
+\newcommand{\Tone}{T(1)}
+\newcommand{\Tp}{T(p)}
+\newcommand{\Sp}{S(p)}
+\newcommand{\Sgam}[1]{S_{\gamma=#1}(p)}
+\newcommand{\Egam}[1]{E_{\gamma=#1}(p)}
+\newcommand{\fseq}{f} % fraction that is sequential
+
+
+\usepackage{amsmath}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage{enumitem}
+
+\lstset{
+  language=C++,
+  basicstyle=\small\ttfamily,
+  keywordstyle=\color{blue},
+  commentstyle=\color{green!60!black},
+  stringstyle=\color{purple},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  stepnumber=1,
+  numbersep=10pt,
+  backgroundcolor=\color{gray!10},
+  frame=single,
+  tabsize=2,
+  captionpos=b,
+  breaklines=true,
+  breakatwhitespace=false,
+  showspaces=false,
+  showstringspaces=false,
+  showtabs=false,
+}
+
+\lstset{style=mystyle}
+\title{Parallel Notes}
+\author{}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+
+% Table of Contents
+\tableofcontents
+\input{Parallel_Studying_Chapters/all_chapters}
+\input{books_sheets_solving/all_chapters}
+\input{quantum_questions}
+\input{exams}
+\end{document}

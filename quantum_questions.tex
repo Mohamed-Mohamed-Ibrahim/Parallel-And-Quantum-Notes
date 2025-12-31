@@ -1,0 +1,144 @@
+\section{Quantum Solving}
+
+\subsection{Sample Exam Questions with Answers}
+\begin{enumerate}[label=\textbf{Q\arabic*.}]
+    \item \textbf{Explain the meaning of superposition and how it enables quantum parallelism.}\\
+    A qubit in superposition can represent both 0 and 1 simultaneously, allowing computation over multiple inputs in parallel.
+
+    \item \textbf{Compare GPU-based parallelism with QPU-based computation.}
+    \begin{itemize}
+        \item GPU: Uses many classical threads in parallel (SIMD).
+        \item QPU: Uses qubits to encode many possibilities in one quantum state.
+        \item QPU is more powerful in theory, but constrained by decoherence and readout.
+    \end{itemize}
+
+    \item \textbf{Describe how a quantum variational circuit operates.}
+    \begin{itemize}
+        \item Construct a parameterized circuit (ansatz).
+        \item Run it, measure results, compute cost.
+        \item Use classical optimizer to update parameters.
+    \end{itemize}
+
+    \item \textbf{What role does measurement play in quantum algorithms?}\\
+    Measurement extracts classical information but collapses quantum states. It defines what the algorithm ultimately outputs.
+
+    \item \textbf{Why do we need classical optimizers in quantum neural networks?}\\
+    Quantum circuits are hard to differentiate analytically. Classical optimizers guide training using observed outcomes.
+
+    \item \textbf{Given $|\psi\rangle = \alpha|0\rangle + \beta|1\rangle$, what conditions must $\alpha$ and $\beta$ satisfy?}\\
+    \(|\alpha|^2 + |\beta|^2 = 1\) to ensure normalization of the quantum state.
+
+    \item \textbf{Construct a circuit to entangle two qubits.}\\
+    Apply Hadamard to qubit 0, then CNOT with control=0, target=1.
+
+    \item \textbf{Sketch a variational circuit with 2 qubits using RX and RZ gates.}\\
+    Each qubit: RX($\theta_1$) $\rightarrow$ RZ($\theta_2$), optionally followed by entangling CNOT.
+\end{enumerate}
+
+\subsection{Advanced Questions with Answers}
+\begin{enumerate}
+    \item \textbf{Why can’t quantum parallelism be used like thread-level parallelism in classical computing?}  
+    \textit{Answer:} Due to the measurement collapse, you cannot observe all parallel branches simultaneously. You must design interference patterns to amplify correct results.
+
+    \item \textbf{What analogy exists between entangled qubits and shared-memory multithreading?}  
+    \textit{Answer:} Entangled qubits behave as if they share state — operations on one qubit instantaneously influence others, similar to threads accessing shared variables.
+
+    \item \textbf{How does Amdahl’s Law relate to quantum computing?}  
+    \textit{Answer:} Amdahl's Law limits classical speedup due to serial portions. Quantum advantage circumvents this for specific problems, but only if a quantum algorithm exists.
+
+    \item \textbf{Can quantum gates be parallelized like SIMD instructions?}  
+    \textit{Answer:} Yes — gates acting on different qubits with no control dependencies can be executed in parallel (e.g., in a shallow variational circuit).
+
+    \item \textbf{Is it possible to simulate quantum parallelism on classical parallel systems?}  
+    \textit{Answer:} Only for small systems — the state vector grows exponentially. Quantum simulation is intractable for many qubits due to memory and computational limits.
+
+        \item \textbf{What is the quantum analogue of memory access latency in parallel computing?}  
+    \textit{Answer:} Quantum operations have gate depth and coherence time constraints. Long circuits risk decoherence, which is analogous to latency degrading performance in classical memory hierarchies.
+
+    \item \textbf{How is entanglement similar to synchronization primitives (like locks or barriers)?}  
+    \textit{Answer:} Entangled qubits are correlated; operations on one qubit immediately affect the state of another, effectively synchronizing their behavior without explicit barriers or locks.
+
+    \item \textbf{Can load balancing be applied in quantum circuits?}  
+    \textit{Answer:} Not directly. However, in hybrid algorithms (e.g., VQE), balancing quantum vs classical computation load is critical for efficiency, similar to load balancing in classical heterogeneous systems.
+
+    \item \textbf{What is the role of the quantum circuit “depth” in performance?}  
+    \textit{Answer:} Circuit depth refers to the number of gate layers. Shallow circuits are desirable to avoid decoherence, similar to minimizing critical path length in parallel execution graphs.
+
+    \item \textbf{How do quantum algorithms address parallel task dependencies?}  
+    \textit{Answer:} Quantum circuits encode dependencies through gate ordering and control gates (like CNOT). There is no race condition; the circuit topology enforces execution order.
+
+    \item \textbf{Is there an equivalent of “race conditions” in quantum computing?}  
+    \textit{Answer:} No classical race conditions exist, but improper circuit design can lead to destructive interference or non-deterministic measurement results, which is a functional analogue.
+
+    \item \textbf{How does quantum teleportation demonstrate parallel communication?}  
+    \textit{Answer:} Quantum teleportation transmits quantum information using entanglement and classical communication. It's a parallel transfer involving both quantum and classical channels.
+
+    \item \textbf{Can quantum entanglement be used to transmit information faster than light?}  
+    \textit{Answer:} No. While entanglement creates instantaneous correlations, it does not transmit usable information without a classical communication channel (bounded by light speed).
+
+    \item \textbf{In parallel reduction operations, what is the quantum equivalent?}  
+    \textit{Answer:} Quantum Fourier Transform (QFT) and amplitude amplification can act like reductions, concentrating probability amplitude toward desired results through interference.
+
+    \item \textbf{What is the cost of measuring intermediate results in a quantum algorithm?}  
+    \textit{Answer:} Measurement collapses superposition, destroying further parallel exploration. Unlike classical logging or inspection, quantum measurement is destructive and irreversible.
+\end{enumerate}
+
+
+
+\subsection{Sample Questions}
+
+\subsubsection{Conceptual}
+
+\begin{itemize}
+    \item \textbf{Why does Grover's algorithm scale as $\mathcal{O}(\sqrt{N})$?} \\
+    Grover's algorithm uses amplitude amplification through repeated oracle and diffusion operations to increase the probability amplitude of the marked state. The number of iterations needed is proportional to $\sqrt{N}$ because the amplitude grows roughly linearly with each iteration, and probability is the square of amplitude.
+    
+    \item \textbf{What limits the degree of quantum parallelism?} \\
+    Quantum parallelism is limited by decoherence, error rates, and the no-cloning theorem. Also, measurement collapses superposition, limiting how much parallel information can be extracted.
+    
+    \item \textbf{How does entanglement differ from classical shared memory?} \\
+    Entanglement creates nonlocal correlations between qubits that cannot be described by classical shared memory. Unlike classical data sharing, entangled qubits exhibit correlations even when physically separated, enabling phenomena like quantum teleportation and superdense coding.
+\end{itemize}
+
+\subsubsection{Theoretical}
+
+\begin{itemize}
+    \item \textbf{Show that $H|0\rangle = \frac{1}{\sqrt{2}}(|0\rangle + |1\rangle)$.} \\
+    Recall the Hadamard gate matrix: 
+    \[
+    H = \frac{1}{\sqrt{2}} \begin{bmatrix} 1 & 1 \\ 1 & -1 \end{bmatrix}
+    \]
+    Applying $H$ to $|0\rangle = \begin{bmatrix} 1 \\ 0 \end{bmatrix}$ gives:
+    \[
+    H|0\rangle = \frac{1}{\sqrt{2}} \begin{bmatrix} 1 \\ 1 \end{bmatrix} = \frac{1}{\sqrt{2}}(|0\rangle + |1\rangle).
+    \]
+    
+    \item \textbf{Compare classical brute-force vs Grover’s quantum search.} \\
+    Classical brute-force search takes $O(N)$ time to check all states, while Grover’s algorithm uses quantum amplitude amplification to find a marked item in $O(\sqrt{N})$ time, offering a quadratic speedup.
+    
+    \item \textbf{Explain why measurement acts like a synchronization point.} \\
+    Measurement collapses the quantum state into one of the basis states, forcing all quantum parallel computations to yield a single classical outcome, similar to a barrier synchronization in PDC where all processes wait until data is ready.
+\end{itemize}
+\subsubsection{Pseudocode Tasks}
+
+\begin{itemize}
+    \item \textbf{Pseudocode for Quantum Phase Estimation (QPE):}
+\begin{lstlisting}
+Input: Unitary operator U, eigenstate |psi>, number of qubits t
+
+1. Initialize t qubits in |0> (phase register) and |psi> (target register)
+2. Apply Hadamard gates to all t qubits in phase register to create superposition
+3. For j = 0 to t-1:
+      Apply controlled-U^(2^j) gate with control qubit j and target |psi>
+4. Apply inverse Quantum Fourier Transform (QFT^dagger) on phase register
+5. Measure phase register to estimate eigenphase
+\end{lstlisting}
+
+    \item \textbf{Quantum circuit to prepare Bell state $(|00> + |11>)/\sqrt{2}$:}
+\begin{lstlisting}
+Initialize two qubits in |00>
+Apply Hadamard gate (H) to first qubit
+Apply CNOT gate with first qubit as control, second as target
+Resulting state: (|00> + |11>)/sqrt(2)
+\end{lstlisting}
+\end{itemize}

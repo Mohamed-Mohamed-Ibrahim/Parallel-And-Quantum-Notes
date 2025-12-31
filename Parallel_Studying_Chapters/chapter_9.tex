@@ -1,0 +1,759 @@
+\section{Chapter 9 - MPI (MESSAGE PASSING INTERFACE)}
+\subsection{Execution Model}
+\begin{itemize}
+    \item Follows \textbf{SPMD} (Single Program Multiple Data).
+    \item Originally targeted distributed memory architectures (Fig. 9.1).
+    \item Processes communicate via network using send/receive.
+    \item Modern clusters: hybrid systems (shared memory per node + network) – see Fig 2.
+\end{itemize}
+\begin{center}
+    \includegraphics[width=0.45\textwidth]{fig1.png}
+    Traditional distributed-memory system.
+\end{center}
+\begin{itemize}
+    \item Processes communicate via network using send/receive.
+    \item Each process has local memory.
+\end{itemize}
+
+\subsection{Modern Hybrid Systems}
+\begin{itemize}
+    \item Shared-memory nodes + networked interconnect.
+    \item Accelerators (e.g., GPUs) can be used within nodes.
+\end{itemize}
+
+\begin{center}
+    \includegraphics[width=0.45\textwidth]{fig2.png}
+    Hybrid distributed/shared-memory system.
+\end{center}
+
+\subsection{Hybrid Usage}
+\begin{itemize}
+    \item One MPI process per node is common.
+    \item Inside each process: use multithreading (OpenMP) or accelerators (CUDA).
+\end{itemize}
+\subsection{Chapter Roadmap}
+\begin{enumerate}
+    \item Section 9.2: Hello World and communicators.
+    \item Sections 9.3–9.4: Point-to-point comm (blocking \& non-blocking).
+    \item Section 9.5: Collective communication (prime counting example).
+    \item Section 9.6: Parallel Jacobi iteration.
+    \item Sections 9.7–9.8: Matrix multiplication with derived datatypes and SUMMA.
+\end{enumerate}
+
+\subsection{Basic Concepts (Hello World)}
+\begin{lstlisting}[caption={Hello World MPI example}]
+#include "mpi.h"
+
+int main (int argc, char *argv[]){
+    MPI::Init(argc, argv);
+
+    int numP = MPI::COMM_WORLD.Get_size();
+    int myId = MPI::COMM_WORLD.Get_rank();
+
+    std::cout << "Process " << myId << " of "
+              << numP << ": Hello, world!" << std::endl;
+
+    MPI::Finalize();
+    return 0;
+}
+\end{lstlisting}
+
+\textbf{Key Concepts}
+\begin{itemize}
+    \item \textbf{MPI::Init}: initializes MPI environment.
+    \item \textbf{MPI::Finalize}: cleans up and terminates.
+    \item \textbf{Communicator}:
+    \begin{itemize}
+        \item A group of processes that can communicate.
+        \item \texttt{MPI::COMM\_WORLD} is predefined and includes all.
+        \item \texttt{Get\_size()} gives number of processes.
+    \end{itemize}
+    \item \textbf{Rank}:
+    \begin{itemize}
+        \item Unique ID within the communicator.
+        \item Obtained via \texttt{Get\_rank()}.
+        \item Starts from 0 and used to identify process roles.
+    \end{itemize}
+\end{itemize}
+
+\textbf{Execution Behavior}
+\begin{itemize}
+    \item Each process runs the same code.
+    \item Output order is not fixed (depends on scheduling).
+    \item Example output:
+\begin{lstlisting}
+Process 3 of 4: Hello, world!
+Process 0 of 4: Hello, world!
+Process 1 of 4: Hello, world!
+Process 2 of 4: Hello, world!
+\end{lstlisting}
+\end{itemize}
+
+\subsection{Point-to-Point Communication (Ping-Pong)}
+
+\textbf{Overview:}  
+MPI programs often require communication between processes, which is achieved via \textit{two-sided communication}: both sender and receiver must participate. A common pattern to demonstrate this is the \textbf{ping-pong} scheme, where pairs of processes exchange messages back and forth.
+
+\vspace{0.5em}
+\textbf{Ping-Pong Communication Scheme:}  
+\begin{itemize}
+    \item Processes are paired as (0,1), (2,3), (4,5), etc. (see Figure below).  
+    \item Left process sends a \textit{ping} (an integer representing the iteration) to the right process.  
+    \item Right process receives the ping and immediately sends a \textit{pong} back.  
+    \item Number of iterations is passed as a command-line argument.
+\end{itemize}
+
+\hspace{-0.9cm}
+\begin{figure}[h]
+    \centering
+\includegraphics[width=0.5\textwidth, height=0.12\textheight]{fig3.png} \\
+\caption{Pairs of processes involved in the Ping-pong communication scheme}
+\end{figure}
+\vspace{0.5em}
+\textbf{Program Initialization and Checks:}  
+\begin{itemize}
+    \item Initialize MPI and get the number of processes (\texttt{numP}) and the process rank (\texttt{myId}).  
+    \item Check that command-line argument for iteration count is provided; abort if not.  
+    \item Check that \texttt{numP} is even; abort otherwise.
+\end{itemize}
+
+\vspace{0.5em}
+\textbf{MPI Two-sided Communication:}  
+\begin{enumerate}
+    \item Send and receive operations are \textit{blocking} by default.  
+    \item Both sender and receiver specify the buffer, count, datatype, process rank, and message tag.  
+    \item Message tags distinguish different types of messages sent to the same destination.  
+\end{enumerate}
+- \textbf{Calls:}
+\begin{itemize}
+    \item \texttt{Send(const void* buf, int count, const Datatype\& datatype, int dest, int tag)}  
+    \item \texttt{Recv(void* buf, int count, const Datatype\& datatype, int source, int tag)}
+\end{itemize}
+\vspace{0.5em}
+\textbf{Partner Identification:}
+\begin{itemize}
+    \item Processes are paired for communication: each pair consists of one even-ranked and one odd-ranked process.
+    \item For a process with even rank \texttt{myId}, the partner is \texttt{myId + 1}.
+    \item For a process with odd rank, the partner is \texttt{myId - 1}.
+\end{itemize}
+
+\begin{lstlisting}[language=C++, caption={Partner ID determination}, label={lst:partner_id}]
+int partner_id;
+bool odd = myId % 2;
+if (odd) {
+    partner_id = myId - 1;
+} else {
+    partner_id = myId + 1;
+}
+\end{lstlisting}
+
+\vspace{0.5em}
+\textbf{Ping-Pong Communication Loop:}
+\begin{itemize}
+    \item Each process maintains a counter \texttt{ping\_pong\_count} to track iteration progress.
+    \item The communication proceeds until \texttt{ping\_pong\_count} reaches \texttt{num\_ping\_pong}.
+    \item Communication pattern:
+    \begin{itemize}
+        \item \textbf{Even-ranked processes} start by \textit{sending} a ping message, then wait to \textit{receive} a pong reply.
+        \item \textbf{Odd-ranked processes} \textit{receive} the ping message first, then \textit{send} the pong reply.
+    \end{itemize}
+\end{itemize}
+
+\begin{lstlisting}[language=C++, caption={Ping-Pong message exchange loop}, label={lst:pingpong_loop}]
+while (ping_pong_count < num_ping_pong) {
+    ping_pong_count++;
+
+    if (odd) {
+        MPI::COMM_WORLD.Recv(&ping_pong_count, 1, MPI::INT, partner_id, 0);
+        MPI::COMM_WORLD.Send(&ping_pong_count, 1, MPI::INT, partner_id, 0);
+    } else {
+        MPI::COMM_WORLD.Send(&ping_pong_count, 1, MPI::INT, partner_id, 0);
+        MPI::COMM_WORLD.Recv(&ping_pong_count, 1, MPI::INT, partner_id, 0);
+    }
+}
+
+// Terminate MPI
+MPI::Finalize();
+\end{lstlisting}
+
+\vspace{0.5em}
+\textbf{Finalization:}
+\begin{itemize}
+    \item After completing the specified number of ping-pong iterations, all processes call \texttt{MPI::Finalize()} to cleanly exit the MPI environment and free resources.
+\end{itemize}
+\vspace{1em}
+\textbf{Key Notes:}  
+\begin{itemize}
+    \item Blocking communication ensures synchronization between sender and receiver.  
+    \item Tags allow multiplexing messages between the same processes.  
+    \item \texttt{MPI::COMM\_WORLD.Abort()} can terminate all processes in case of errors.
+\end{itemize}
+
+
+
+\subsection{Nonblocking Communication: Ping-Pong in a Ring of Processes}
+
+\textbf{Background:}
+\begin{itemize}
+    \item \textbf{Blocking Send()} in MPI returns only after the send buffer is free for reuse; it may block until the receiver starts receiving.
+    \item \textbf{Recv()} is always blocking.
+    \item Blocking communication can cause \textbf{deadlocks}, especially in circular wait conditions where processes wait indefinitely for each other.
+\end{itemize}
+
+\textbf{Ping-Pong in a Ring of Processes (Blocking Version):}
+
+\begin{itemize}
+    \item Processes are arranged in a logical ring: each process \texttt{i} sends to \texttt{i+1} (modulo the number of processes).
+    \item Define \texttt{next\_id = (myId + 1) \% numP} and \texttt{prev\_id = (myId - 1 + numP) \% numP}.
+    \item Communication steps per iteration:
+    \begin{enumerate}
+        \item Send \textit{ping} to next process.
+        \item Receive \textit{ping} from previous process.
+        \item Send \textit{pong} to previous process.
+        \item Receive \textit{pong} from next process.
+    \end{enumerate}
+    \item This circular chain of blocking sends can potentially lead to deadlock.
+    \item Small messages may avoid deadlock due to network buffering, but this is not guaranteed.
+\end{itemize}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{PingPongRing.png}
+\caption{Abstraction of the ping-pong messages on an ordered ring of processes.}
+\label{fig:ring_topology}
+\end{figure}
+
+\begin{lstlisting}[language=C++, caption={Blocking Ping-Pong in Ring (Listing 9.5)}, label={lst:blocking_ring}]
+int next_id = (myId + 1) % numP;
+int prev_id = (myId - 1 + numP) % numP;
+
+while (ping_pong_count < num_ping_pong) {
+    ping_pong_count++;
+    MPI::COMM_WORLD.Send(&ping_pong_count, 1, MPI::INT, next_id, 0);
+    MPI::COMM_WORLD.Recv(&ping_pong_count, 1, MPI::INT, prev_id, 0);
+    MPI::COMM_WORLD.Send(&ping_pong_count, 1, MPI::INT, prev_id, 0);
+    MPI::COMM_WORLD.Recv(&ping_pong_count, 1, MPI::INT, next_id, 0);
+}
+MPI::Finalize();
+\end{lstlisting}
+
+\vspace{0.5em}
+
+\textbf{Potential Problem:}
+\begin{itemize}
+    \item Blocking \texttt{Send()} calls in a circular chain risk deadlock when network buffers fill up.
+    \item Different MPI implementations handle buffering differently, so relying on this is unsafe.
+\end{itemize}
+
+\textbf{Solution: Nonblocking Communication}
+
+\begin{itemize}
+    \item Use \texttt{Isend()} and \texttt{Irecv()} to initiate sends and receives without blocking.
+    \item These return immediately with a \texttt{MPI::Request} object to track the operation.
+    \item Synchronize completion with \texttt{Wait()} or test with \texttt{Test()}.
+    \item This approach eliminates deadlock risk by allowing communication to overlap and prevents circular waiting.
+\end{itemize}
+
+\begin{lstlisting}[language=C++, caption={Nonblocking Ping-Pong in Ring}, label={lst:nonblocking_ring}]
+MPI::Request rq_send, rq_recv;
+
+while (ping_pong_count < num_ping_pong) {
+    ping_pong_count++;
+
+    rq_send = MPI::COMM_WORLD.Isend(&ping_pong_count, 1, MPI::INT, next_id, 0);
+    rq_recv = MPI::COMM_WORLD.Irecv(&ping_pong_count, 1, MPI::INT, prev_id, 0);
+    rq_recv.Wait();
+
+    rq_send = MPI::COMM_WORLD.Isend(&ping_pong_count, 1, MPI::INT, prev_id, 0);
+    rq_recv = MPI::COMM_WORLD.Irecv(&ping_pong_count, 1, MPI::INT, next_id, 0);
+    rq_recv.Wait();
+}
+MPI::Finalize();
+\end{lstlisting}
+
+\vspace{0.5em}
+
+\textbf{Notes:}
+\begin{itemize}
+    \item Replacing only \texttt{Send()} by \texttt{Isend()} already prevents deadlocks.
+    \item Nonblocking communication enables overlapping communication and computation.
+    \item Proper synchronization is necessary to ensure messages complete before dependent operations.
+\end{itemize}
+
+
+
+
+\subsection{Collectives (Counting Primes)}
+
+MPI provides collective communication routines involving all processes of a communicator. Using collectives offers two main advantages:
+\begin{itemize}
+    \item Reduction of programming effort by reusing optimized MPI implementations.
+    \item Performance optimization, as these routines are tailored for specific architectures.
+\end{itemize}
+
+\textbf{Example: Counting Primes in Parallel}
+
+The sequential naive algorithm counts primes up to an upper bound \( n \):
+
+\begin{lstlisting}[language=C++, caption={Sequential prime counting code}]
+int totalPrimes = 0;
+bool prime;
+for(int i=2; i<=n; i++){
+    prime = true;
+    for(int j=2; j<i; j++){
+        if((i%j) == 0){
+            prime = false;
+            break;
+        }
+    }
+    totalPrimes += prime;
+}
+\end{lstlisting}
+
+\begin{enumerate}
+    \item \textbf{MPI Initialization and Parameter Distribution:}
+    \begin{itemize}
+        \item Only Process 0 reads \( n \) from input.
+        \item Use \texttt{MPI\_Barrier()} to synchronize processes before timing.
+        \item Broadcast \( n \) to all processes using \texttt{MPI::COMM\_WORLD.Bcast()}.
+    \end{itemize}
+    
+    \begin{figure}[h]
+    \centering
+    \includegraphics[width=0.5\textwidth]{broadcast.png} % Replace with your figure file
+    \caption{Broadcast of one element from Process 0}
+    \end{figure}
+    
+    \item \textbf{Broadcast Syntax:}
+\begin{lstlisting}[language=C++, caption={MPI Broadcast method syntax}]
+void Bcast(void* buffer, int count,
+           const MPI::Datatype& datatype, int root);
+\end{lstlisting}
+    All processes call \texttt{Bcast()}; the root sends data, others receive. Missing calls cause deadlock.
+    
+    \item \textbf{Work Distribution:}
+    \begin{itemize}
+        \item Cyclic distribution: each process checks numbers \( i = 2 + \text{myId}, 2 + \text{myId} + \text{numP}, \ldots \)
+        \item Each process accumulates prime counts in \texttt{myCount}.
+    \end{itemize}
+    
+\begin{lstlisting}[language=C++, caption={Parallel prime counting loop}]
+for(int i=2+myId; i<=n; i=i+numP){
+    prime = true;
+    for(int j=2; j<i; j++){
+        if(i % j == 0){
+            prime = false;
+            break;
+        }
+    }
+    myCount += prime;
+}
+\end{lstlisting}
+    
+    \item \textbf{Reduction of Results:}
+    \begin{itemize}
+        \item Sum up all \texttt{myCount} to get \texttt{total}.
+        \item Point-to-point approach requires ordered receives or use \texttt{MPI::ANY\_SOURCE} to accept out-of-order messages.
+        \item Efficient approach: Use collective \texttt{Reduce()} with \texttt{MPI::SUM}.
+    \end{itemize}
+    
+\begin{lstlisting}[language=C++, caption={MPI Reduce method syntax}]
+void Reduce(const void* sendbuf, void* recvbuf, int count,
+            const MPI::Datatype& datatype, const MPI::Op& op, int root);
+\end{lstlisting}
+    \begin{itemize}
+        \item \texttt{op} is the reduction operation (e.g., \texttt{MPI::SUM}).
+        \item All processes call Reduce(); only root receives final result.
+    \end{itemize}
+    
+    \item \textbf{Final Steps:}
+    \begin{itemize}
+        \item Measure execution time after reduction.
+        \item Process 0 prints the total prime count and elapsed time.
+        \item Finalize MPI.
+    \end{itemize}
+
+    \begin{figure}[h]
+    \centering
+    \includegraphics[width=0.5\textwidth]{sum_reduction.png} % Replace with your figure file
+    \caption{Sum reduction to Process 0}
+    \end{figure}
+    \item \textbf{Final Steps:}
+    \begin{itemize}
+        \item Use the \texttt{Reduce()} collective to aggregate partial prime counts from all processes into process 0.
+        \item Measure final execution time using \texttt{MPI::Wtime()}.
+        \item Print the total number of primes and execution time from process 0.
+        \item Finalize the MPI environment.
+    \end{itemize}
+
+\begin{lstlisting}[language=C++, caption={Final collective reduction, timing, output, and cleanup}]
+MPI::COMM_WORLD.Reduce(&myCount, &total, 1,
+                       MPI::INT, MPI::SUM, 0);
+
+double end = MPI::Wtime();
+
+if(!myId){
+    std::cout << total << " primes between 1 and "
+              << n << std::endl;
+    std::cout << "Time with " << numP << " processes: "
+              << end-start << " seconds" << std::endl;
+}
+
+MPI::Finalize();
+\end{lstlisting}
+
+\end{enumerate}
+
+\textbf{Summary of Collectives Used:}
+
+The program above used the following blocking collectives:
+
+\begin{itemize}
+    \item \texttt{Barrier()} – synchronize all processes.
+    \item \texttt{Bcast()} – broadcast data (e.g., the upper bound \texttt{n}) from one process to all others.
+    \item \texttt{Reduce()} – perform a reduction (e.g., summing local counts) and deliver the result to a single root process.
+\end{itemize}
+
+
+
+\subsection{Common MPI Collectives}
+
+Besides the blocking collectives used in this example (Barrier, Bcast, Reduce), other important collectives include:
+
+\begin{itemize}
+    \item \textbf{Allreduce():} Combines reduction and broadcast; all processes get the result.
+    \item \textbf{Scatter():} Root process divides data block and sends fragments to all processes.
+    \item \textbf{Gather():} Collects data from all processes into root.
+    \item \textbf{Allgather():} Like Gather, but all processes get the aggregated data.
+    \item \textbf{Alltoall():} All processes send data blocks to all others.
+\end{itemize}
+
+\subsection{Jacobi Iteration: Overlapping Computation and Communication}
+
+Solving the steady-state Poisson equation $\Delta \phi(p) = f(p)$ over a rectangular domain $\Omega$ with Dirichlet boundary conditions $\phi(p) = g(p)$ is common in scientific computing. The Laplacian operator $\Delta$ represents the sum of second derivatives and captures the curvature of the function $\phi$. For dimension $d = 2$, and assuming $f = 0$, the equation simplifies to:
+
+\[
+\Delta \phi(x, y) \approx \frac{\phi(x+h, y) + \phi(x-h, y) + \phi(x, y+h) + \phi(x, y-h) - 4\phi(x, y)}{h^2}
+\]
+
+Setting $h=1$ leads to a discretized update rule for non-boundary points $(i,j)$:
+
+\begin{align*}
+\texttt{data[i][j]} \leftarrow \frac{1}{4} (&\texttt{data[i+1][j]} + \texttt{data[i-1][j]} \\
+                                         &+ \texttt{data[i][j+1]} + \texttt{data[i][j-1]})
+\end{align*}
+
+
+This stencil computation can be parallelized efficiently due to the independent nature of updates.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\linewidth]{jacobi-figure1.png}
+    \caption{Jacobi update step applied iteratively on left input matrix}
+\end{figure}
+
+\begin{itemize}
+    \item The Jacobi iteration is implemented using two 2D arrays: \texttt{data} (input) and \texttt{buff} (temporary storage).
+    \item After updating, the contents of \texttt{buff} are copied back into \texttt{data}.
+    \item Convergence is measured by the squared error between \texttt{data} and \texttt{buff}.
+\end{itemize}
+
+\begin{lstlisting}[language=C++, caption={Sequential Jacobi update and convergence check}]
+for(int i=1; i<rows-1; i++)
+  for(int j=1; j<cols-1; j++)
+    buff[i*cols+j] = 0.25f*(data[(i+1)*cols+j]+data[i*cols+j-1]+
+                            data[i*cols+j+1]+data[(i-1)*cols+j]);
+
+memcpy(data, buff, rows*cols*sizeof(float));
+
+float error = 0.0;
+for(int i=1; i<rows-1; i++)
+  for(int j=1; j<cols-1; j++)
+    error += (data[i*cols+j]-buff[i*cols+j])*
+             (data[i*cols+j]-buff[i*cols+j]);
+\end{lstlisting}
+
+\subsection{Parallelization Strategy}
+
+\begin{itemize}
+    \item 1D block distribution is used: each process receives a block of rows.
+    \item Assumes total number of rows is divisible by number of processes.
+\end{itemize}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\linewidth]{jacobi-1d-distribution.png}
+    \caption{Block distribution of matrix rows among processes}
+\end{figure}
+
+\subsection{Initialization and Error Handling}
+
+\begin{enumerate}
+    \item Initialize MPI, get process ID and number of processes.
+    \item Validate command-line arguments (rows, cols, threshold).
+    \item Ensure matrix dimensions are valid and compatible with parallel distribution.
+    \item Only process 0 initializes the matrix (e.g., from a file).
+\end{enumerate}
+
+\begin{lstlisting}[language=C++, caption={Initialization and parameter validation}]
+#include <stdlib.h>
+#include <stdio.h>
+#include <iostream>
+#include <string.h>
+#include "mpi.h"
+
+int main (int argc, char *argv[]){
+  MPI::Init(argc,argv);
+  // Get the number of processes
+  int numP=MPI::COMM_WORLD.Get_size();
+  // Get the ID of the process
+  int myId=MPI::COMM_WORLD.Get_rank();
+
+  if(argc < 4){
+    if(!myId)
+      std::cout << "ERROR: The syntax of the program is ./jacobi rows cols errThreshold" << std::endl;
+    MPI::COMM_WORLD.Abort(1);
+  }
+
+  int rows = atoi(argv[1]); int cols = atoi(argv[2]);
+  float errThres = atof(argv[3]);
+
+  if((rows < 1) || (cols < 1)){
+    if(!myId)
+      std::cout << "ERROR: The number of rows and columns must be higher than 0" << std::endl;
+    MPI::COMM_WORLD.Abort(1);
+  }
+
+  if(rows%numP){
+    if(!myId)
+      std::cout << "ERROR: The number of rows must be multiple of the number of processes" << std::endl;
+    MPI::COMM_WORLD.Abort(1);
+  }
+
+  float *data;
+
+  if(!myId){
+    data = new float[rows*cols];
+    readInput(rows, cols, data);
+  }
+\end{lstlisting}
+
+\subsection{Data Distribution}
+
+\begin{itemize}
+    \item Use \texttt{MPI::COMM\_WORLD.Scatter} to distribute the matrix to all processes.
+    \item Each process receives a contiguous block of rows.
+\end{itemize}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\linewidth]{jacobi-scatter.png}
+    \caption{Scatter operation from root to all processes}
+\end{figure}
+\textbf{The next step is distributing the matrix among the processes. We use the collective Scatter()}
+
+
+
+\subsection{Distributing the Matrix with \texttt{Scatter}}
+
+We use the collective \texttt{Scatter()} function to distribute the matrix row-wise (1D block distribution):
+
+\begin{itemize}
+    \item The root process sends different row blocks to other processes.
+    \item The size of each block per process is \texttt{myRows = rows / numP}.
+    \item Each process allocates two arrays: \texttt{myData} and \texttt{buff}.
+\end{itemize}
+
+\begin{lstlisting}[language=C++, caption=Scattering of a matrix ]
+// The computation is divided by rows
+int myRows = rows/numP;
+
+MPI::COMM_WORLD.Barrier();
+
+// Measure the current time
+double start = MPI::Wtime();
+
+// Arrays for the chunk of data to work
+float *myData = new float[myRows*cols];
+float *buff = new float[myRows*cols];
+
+// Scatter the input matrix
+MPI::COMM_WORLD.Scatter(data, myRows*cols, MPI::FLOAT, myData,
+                        myRows*cols, MPI::FLOAT, 0);
+memcpy(buff, myData, myRows*cols*sizeof(float));
+\end{lstlisting}
+\textbf{See Figure 10 for scattering}
+\subsection{Blocking Jacobi Iteration Loop}
+After scattering the matrix, each process can compute the central rows, but needs to exchange boundary rows with neighboring processes to update edge rows.
+
+Key steps:
+\begin{enumerate}
+    \item Exchange boundary rows using \texttt{Send} and \texttt{Recv}.
+    \item Update inner, first, and last rows using the Jacobi update rule.
+    \item Compute local error and reduce via \texttt{Allreduce()}.
+\end{enumerate}
+
+\begin{lstlisting}[language=C++, caption=Jacobi iteration with blocking communication]
+float error = errThres+1.0;
+float myError;
+
+// Buffers to receive the boundary rows
+float *prevRow = new float[cols];
+float *nextRow = new float[cols];
+
+while(error > errThres){
+  if(myId > 0)
+    MPI::COMM_WORLD.Send(myData, cols, MPI::FLOAT, myId-1, 0);
+
+  if(myId < numP-1){
+    MPI::COMM_WORLD.Recv(nextRow, cols, MPI::FLOAT, myId+1, 0);
+    MPI::COMM_WORLD.Send(&myData[(myRows-1)*cols], cols,
+                         MPI::FLOAT, myId+1, 0);
+  }
+
+  if(myId > 0)
+    MPI::COMM_WORLD.Recv(prevRow, cols, MPI::FLOAT, myId-1, 0);
+
+  // Update the first row
+  if((myId > 0) && (myRows>1))
+    for(int j=1; j<cols-1; j++)
+      buff[j] = 0.25*(myData[cols+j]+myData[j-1]+
+                     myData[j+1]+prevRow[j]);
+
+  // Update the main block
+  for(int i=1; i<myRows-1; i++)
+    for(int j=1; j<cols-1; j++)
+      buff[i*cols+j]=
+        0.25f*(myData[(i+1)*cols+j]+myData[i*cols+j-1]+
+              myData[i*cols+j+1]+myData[(i-1)*cols+j]);
+
+  // Update the last row
+  if((myId < numP-1) && (myRows > 1))
+    for(int j=1; j<cols-1; j++)
+      buff[(myRows-1)*cols+j] =
+        0.25*(nextRow[j]+myData[(myRows-1)*cols+j-1]+
+              myData[(myRows-1)*cols+j+1]+myData[(myRows-2)*cols+j]);
+
+  // Calculate the error of the block
+  myError = 0.0;
+  for(int i=0; i<myRows; i++)
+    for(int j=1; j<cols-1; j++)
+      myError += (myData[i*cols+j]-buff[i*cols+j])*
+                 (myData[i*cols+j]-buff[i*cols+j]);
+
+  memcpy(myData, buff, myRows*cols*sizeof(float));
+
+  // Global error reduction
+  MPI::COMM_WORLD.Allreduce(&myError, &error, 1, MPI::FLOAT,
+                            MPI::SUM);
+}
+\end{lstlisting}
+
+\subsection{Gathering the Matrix with \texttt{Gather}}
+
+Once the iteration converges, all processes send their updated blocks back to the root process using \texttt{Gather()}.
+
+\begin{lstlisting}[language=C++, caption=Gathering the matrix (Listing 9.14)]
+MPI::COMM_WORLD.Gather(myData, myRows*cols, MPI::FLOAT, data,
+                       myRows*cols, MPI::FLOAT, 0);
+
+double end = MPI::Wtime();
+
+if(!myId){
+  std::cout << "Time with " << numP << " processes: "
+            << end-start << " seconds" << std::endl;
+  printOutput(rows, cols, data);
+  delete [] data;
+}
+
+delete [] myData;
+delete [] buff;
+delete [] prevRow;
+delete [] nextRow;
+
+MPI::Finalize();
+\end{lstlisting}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\linewidth]{gather_figure.png}
+    \caption{Gather behavior}
+\end{figure}
+
+\subsection{Overlapping Communication with \texttt{Isend}/\texttt{Irecv}}
+
+To improve performance, we overlap communication and computation using nonblocking communication.
+
+\begin{itemize}
+    \item Use \texttt{Isend} and \texttt{Irecv} instead of \texttt{Send} and \texttt{Recv}.
+    \item Update internal rows while boundary data is in transit.
+    \item Wait for communication completion with \texttt{Wait()} before updating edge rows.
+\end{itemize}
+
+\begin{lstlisting}[language=C++, caption=Jacobi iteration with nonblocking communication (Listing 9.15)]
+float error = errThres+1.0;
+float myError;
+
+float *prevRow = new float[cols];
+float *nextRow = new float[cols];
+MPI::Request request[4];
+
+while(error > errThres){
+  if(myId > 0){
+    request[0] = MPI::COMM_WORLD.Isend(myData, cols, MPI::FLOAT, myId-1, 0);
+    request[1] = MPI::COMM_WORLD.Irecv(prevRow, cols, MPI::FLOAT, myId-1, 0);
+  }
+
+  if(myId < numP-1){
+    request[2] = MPI::COMM_WORLD.Isend(&myData[(myRows-1)*cols],
+                                        cols, MPI::FLOAT, myId+1, 0);
+    request[3] = MPI::COMM_WORLD.Irecv(nextRow, cols,
+                                        MPI::FLOAT, myId+1, 0);
+  }
+
+  // Update main block
+  for(int i=1; i<myRows-1; i++)
+    for(int j=1; j<cols-1; j++)
+      buff[i*cols+j]=
+        0.25f*(myData[(i+1)*cols+j]+myData[i*cols+j-1]+
+              myData[i*cols+j+1]+myData[(i-1)*cols+j]);
+
+  // Update first row
+  if(myId > 0){
+    request[1].Wait(status);
+    if(myRows > 1)
+      for(int j=1; j<cols-1; j++)
+        buff[j] = 0.25*(myData[cols+j]+myData[j-1]+
+                       myData[j+1]+prevRow[j]);
+  }
+
+  // Update last row
+  if(myId < numP-1){
+    request[3].Wait(status);
+    if(myRows > 1)
+      for(int j=1; j<cols-1; j++)
+        buff[(myRows-1)*cols+j] =
+          0.25*(nextRow[j]+myData[(myRows-1)*cols+j-1]+
+                myData[(myRows-1)*cols+j+1]+myData[(myRows-2)*cols+j]);
+  }
+
+  memcpy(myData, buff, myRows*cols*sizeof(float));
+  MPI::COMM_WORLD.Allreduce(&myError, &error, 1, MPI::FLOAT, MPI::SUM);
+}
+\end{lstlisting}
+
+\subsection{Performance Comparison}
+
+\begin{itemize}
+    \item Blocking and nonblocking versions perform similarly with few processes (large blocks, compute dominates).
+    \item For large process counts (e.g., 64), nonblocking shows better speedup since communication can be hidden under computation.
+    \item Blocking approach scales poorly due to serialized communication.
+\end{itemize}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\linewidth]{speedup_plot.png}
+    \caption{Speedup comparison of blocking vs nonblocking}
+\end{figure}
+
+

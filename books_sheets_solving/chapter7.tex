@@ -1,0 +1,267 @@
+\section{Chapter 7 Solving}
+\subsection{Sum of 2 vectors using CUDA}
+\begin{lstlisting}
+template<typename index_t, typename value_t> __global__
+void compute_vector_sum(value_t* x, value_t* y, value_t* z, index_t num_entries) {
+	const auto thid = blockDim.x * blockIdx.x + threadIdx.x;
+	if (thid < num_entries)
+		z[thid] = x[thid] + y[thid];
+}
+
+main() {
+	cudaSetDevice(0);
+	constexpr uint64_t num_entries;
+
+	float *X = nullptr; *Y = nullptr; *Z = nullptr;
+	cudaMalloc(&X, sizeof(float)*num_entries);
+	cudaMalloc(&Y, sizeof(float)*num_entries);
+	cudaMalloc(&Z, sizeof(float)*num_entries);
+
+	cudaMemcpy(X, x, sizeof(float)*num_entries, H2D);
+	cudaMemcpy(Y, y, sizeof(float)*num_entries, H2D);
+	cudaMemcpy(Z, z, sizeof(float)*num_entries, H2D);
+
+	compute_vector_sum<<<SDIV(num_entries, 32), 32>>>(X, Y, Z, num_entries);
+}
+\end{lstlisting}
+\subsection{Normalization of Vectors}
+\subsubsection{Naive IDEA Using N threads in CUDA}
+\begin{lstlisting}
+__global__ void normalize_vectors(float* v, int n) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < n) {
+        int offset = 4 * idx;
+
+        float x0 = v[offset];
+        float x1 = v[offset + 1];
+        float x2 = v[offset + 2];
+        float x3 = v[offset + 3];
+
+        float norm = sqrtf(x0 * x0 + x1 * x1 + x2 * x2 + x3 * x3);
+
+        // Avoid division by zero
+        if (norm > 0.0f) {
+            v[offset]     = x0 / norm;
+            v[offset + 1] = x1 / norm;
+            v[offset + 2] = x2 / norm;
+            v[offset + 3] = x3 / norm;
+        }
+    }
+}
+\end{lstlisting}
+\subsubsection{Using float4 in CUDA}
+\begin{lstlisting}
+__global__ void normalize_vectors_float4(float4* V, int n) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < n) {
+        float4 v = V[idx];
+        float norm = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z + v.w * v.w);
+
+        if (norm > 0.0f) {
+            V[idx].x = v.x / norm;
+            V[idx].y = v.y / norm;
+            V[idx].z = v.z / norm;
+            V[idx].w = v.w / norm;
+        }
+    }
+}
+
+\end{lstlisting}
+Using float4 typically gives better performance due to: Fewer memory transactions. and Aligned access patterns and Better cache utilization.
+as we change from AoS (Array of structs) to SoA (struct of arrays) , 1 Coalseced read vs 4 spearate reads per write
+
+\subsubsection{Propose another optimization, implement it}
+When data is read-only, we can use \_\_ldg() to load from global memory via the texture (read-only) cache, which is faster than default global memory access.
+
+\begin{lstlisting}
+__global__ void normalize_vectors_ldg(const float4* __restrict__ V_in, float4* V_out, int n) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < n) {
+        float4 v = __ldg(&V_in[idx]); // load using read-only cache
+
+        float inv_norm = rsqrtf(v.x * v.x + v.y * v.y + v.z * v.z + v.w * v.w);
+        
+        if (inv_norm > 0.0f) {
+            float4 result;
+            result.x = v.x * inv_norm;
+            result.y = v.y * inv_norm;
+            result.z = v.z * inv_norm;
+            result.w = v.w * inv_norm;
+            V_out[idx] = result;
+        }
+    }
+}
+
+\end{lstlisting}
+
+ Is GPU Beneficial for This Task?\\
+ Yes, if: n is large (e.g., 100,000 vectors or more) and The operation is parallelizable and memory-bound.
+
+No, if:
+n is small (e.g., <1000 vectors): kernel launch overhead dominates. and You don’t reuse the data on the GPU — copying data to/from GPU is expensive.
+
+
+\subsection{Transopse Matrices}
+\subsubsection{Naive Approach - CUDA}
+\begin{lstlisting}
+__global__ void transpose_naive(const float* A, float* B, int n) {
+    // Compute 2D thread index (i, j)
+    int i = blockIdx.y * blockDim.y + threadIdx.y;
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (i < n && j < n) {
+        // Transpose: B[j][i] = A[i][j]
+        B[j * n + i] = A[i * n + j];
+    }
+}
+
+\end{lstlisting}
+This is a naive implementation: It works but may suffer from uncoalesced memory accesses. and Optimizations (like using shared memory and avoiding bank conflicts) would significantly improve performance.
+
+
+\subsubsection{Using TILES}
+\begin{lstlisting}
+#include <cuda_runtime.h>
+#include <stdio.h>
+
+#define TILE 4  // Can be 1, 2, 4, 8, 16
+
+__global__ void tiled_transpose(const float* __restrict__ A, float* __restrict__ B, int n) {
+    // Get tile index
+    int tile_i = blockIdx.y * blockDim.y + threadIdx.y;
+    int tile_j = blockIdx.x * blockDim.x + threadIdx.x;
+    
+    // Calculate top-left corner of this TILE x TILE tile
+    
+    int row_start = tile_i * TILE;
+    int col_start = tile_j * TILE;
+
+    // Use registers to hold the tile temporarily
+    float tile[TILE][TILE];
+
+    // Load tile from A
+    #pragma unroll
+    for (int i = 0; i < TILE; ++i)
+        #pragma unroll
+        for (int j = 0; j < TILE; ++j)
+            tile[i][j] = A[(row_start + i) * n + (col_start + j)];
+
+    // Write transposed tile to B
+    #pragma unroll
+    for (int i = 0; i < TILE; ++i)
+        #pragma unroll
+        for (int j = 0; j < TILE; ++j)
+            B[(col_start + j) * n + (row_start + i)] = tile[i][j];
+}
+\end{lstlisting}
+More coalesced memory access and Fewer total threads → less scheduling overhead and More reuse within tile (especially if using shared memory)
+But:
+Higher TILE values increase register pressure and shared memory usage, which can lead to occupancy drop.
+\\
+Occupancy refers to the ratio of active warps (groups of 32 threads) on a Streaming Multiprocessor (SM) to the maximum number of warps that could be active. 
+\\
+High occupancy: more warps are ready to execute → better utilization of the GPU.
+\\
+Low occupancy: many threads are waiting, not doing useful work → wasted resources.
+
+\subsubsection{TILE - Float4}
+\begin{lstlisting}
+#include <cuda_runtime.h>
+#include <stdio.h>
+
+#define TILE 4
+
+__global__ void transpose4x4_tiles(const float4* __restrict__ A, float4* __restrict__ B, int tiles_per_row) {
+    // Calculate the tile this thread is responsible for
+    int tile_x = blockIdx.x * blockDim.x + threadIdx.x;
+    int tile_y = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (tile_x >= tiles_per_row || tile_y >= tiles_per_row) return;
+
+    int tile_index = tile_y * tiles_per_row + tile_x;
+
+    // Load 4 rows of 4 floats (16 values total) into registers
+    float4 row0 = A[tile_index * TILE + 0];
+    float4 row1 = A[tile_index * TILE + 1];
+    float4 row2 = A[tile_index * TILE + 2];
+    float4 row3 = A[tile_index * TILE + 3];
+
+    // Convert float4s into scalar variables
+    float a00 = row0.x, a01 = row0.y, a02 = row0.z, a03 = row0.w;
+    float a10 = row1.x, a11 = row1.y, a12 = row1.z, a13 = row1.w;
+    float a20 = row2.x, a21 = row2.y, a22 = row2.z, a23 = row2.w;
+    float a30 = row3.x, a31 = row3.y, a32 = row3.z, a33 = row3.w;
+
+    // Transpose using 6 swaps (manual)
+    float t;
+    t = a01; a01 = a10; a10 = t;
+    t = a02; a02 = a20; a20 = t;
+    t = a03; a03 = a30; a30 = t;
+    t = a12; a12 = a21; a21 = t;
+    t = a13; a13 = a31; a31 = t;
+    t = a23; a23 = a32; a32 = t;
+
+    // Pack back into float4 rows (now transposed)
+    row0 = make_float4(a00, a10, a20, a30);
+    row1 = make_float4(a01, a11, a21, a31);
+    row2 = make_float4(a02, a12, a22, a32);
+    row3 = make_float4(a03, a13, a23, a33);
+
+    // Write to transposed location in B (i.e. swap x and y)
+    int transposed_tile_index = tile_x * tiles_per_row + tile_y;
+    B[transposed_tile_index * TILE + 0] = row0;
+    B[transposed_tile_index * TILE + 1] = row1;
+    B[transposed_tile_index * TILE + 2] = row2;
+    B[transposed_tile_index * TILE + 3] = row3;
+}
+
+\end{lstlisting}
+Uses coalesced memory access with float4 loads/stores.
+and
+Avoids shared memory — all done in registers.
+
+\subsubsection{Sketch}
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.7\columnwidth]{sketch_7_3.png}
+    \caption{Sketch}
+    \label{fig:enter-label}
+\end{figure}
+
+\subsection{KNAPSACK}
+\subsubsection{Discuss the dependencies}
+\begin{itemize}
+    \item Are There Global Barriers? : Yes! Before processing M[i], all threads must finish processing M[i-1] and CUDA does not have a built-in global barrier across blocks in a single kernel launch. GLOBAL Barriers means Al threads from all blocks must reach a certain point and wait until every other thread has reached it too, before continuing.
+    \item Enforcing Global Synchronization in CUDA
+    \begin{enumerate}
+        \item Split Kernel Launches per Row (i) Launch a new kernel for each row.
+        \begin{lstlisting}
+for (int i = 1; i <= n; i++) {
+    knapsack_kernel<<<blocks, threads>>>(..., i, ...);
+    cudaDeviceSynchronize();  //  GLOBAL BARRIER: wait for all GPU threads to finish
+}
+
+        \end{lstlisting}
+    \end{enumerate}
+    Entries in row i depend only on row i-1 and So each row can be computed in parallel and We need global sync after computing each row, which is best achieved via multiple kernel launches.
+    \begin{lstlisting}
+    __global__ void knapsack_row_kernel(int* M, const int* W, const int* V, int i, int c) {
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j > c) return;
+
+    int idx_curr = i * (c + 1) + j;
+    int idx_prev = (i - 1) * (c + 1) + j;
+
+    if (W[i - 1] <= j) {
+        int idx_prev_shift = (i - 1) * (c + 1) + (j - W[i - 1]);
+        M[idx_curr] = max(M[idx_prev], M[idx_prev_shift] + V[i - 1]);
+    } else {
+        M[idx_curr] = M[idx_prev];
+    }
+}
+
+    \end{lstlisting}
+\end{itemize}
+
+Dynamic Programming (Knapsack DP matrix): We should use : Shared for rows, Constant for weights/values
+

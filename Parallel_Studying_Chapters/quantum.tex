@@ -1,0 +1,302 @@
+\section{Quantum Computing}
+\begin{itemize}
+    \item \textbf{Quantum}: A discrete unit of physical quantity (e.g., energy). Light = photons.
+    \item \textbf{Superposition}: A qubit can be in multiple states simultaneously:
+    \[|\psi\rangle = \alpha|0\rangle + \beta|1\rangle, \quad \text{where } |\alpha|^2 + |\beta|^2 = 1\]
+    \item \textbf{Measurement}: Collapses the state probabilistically. \(|\alpha|^2\) = probability of measuring $|0\rangle$.
+    \item \textbf{Entanglement}: Qubits are linked such that the state of one affects the other.
+\end{itemize}
+
+\subsection{Complex Amplitude vs Time}
+Quantum states evolve with time under Schr\"odinger’s Equation, showing periodic oscillation. Measuring collapses the wave:
+\[i\hbar \frac{d}{dt}|\psi(t)\rangle = \hat{H}|\psi(t)\rangle\]
+Graph shape depends on energy levels encoded in Hamiltonian \(\hat{H}\).
+
+\subsection{Dirac Notation}
+\begin{itemize}
+    \item \textbf{Ket} $|\psi\rangle$: Column vector (state vector).
+    \item \textbf{Bra} $\langle \psi|$: Row vector (conjugate transpose).
+    \item \textbf{Inner product}: $\langle \phi | \psi \rangle$ gives probability amplitude.
+    \item \textbf{Outer product}: $|\psi\rangle\langle\phi|$ represents operators.
+\end{itemize}
+
+\subsection{Quantum Parallelism}
+A quantum computer can process \(2^n\) states with \(n\) qubits. This is a form of implicit parallelism.
+
+\subsection{GPU vs QPU Comparison}
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Feature} & \textbf{GPU} & \textbf{QPU} \\
+\hline
+Processing & Thousands of threads & Quantum gates on qubits \\
+Parallelism & SIMD (vector-style) & Superposition, entanglement \\
+Memory & Classical RAM & Quantum state vector (not copied) \\
+Control & Deterministic & Probabilistic \\
+\hline
+\end{tabular}
+
+\subsection{Variational Quantum Circuits (VQCs)}
+\begin{itemize}
+    \item Use parameterized quantum gates.
+    \item Measured to get cost value.
+    \item Optimized with classical optimizer.
+\end{itemize}
+
+\subsection{Quantum Neural Networks (QNNs)}
+\begin{itemize}
+    \item Qubits process and encode inputs.
+    \item Layers = Parameterized gates.
+    \item Nonlinear effect from measurement.
+\end{itemize}
+
+\subsection{Classical Optimizers}
+\begin{itemize}
+    \item Optimize circuit parameters to minimize cost.
+    \item Examples: Gradient Descent, Adam, COBYLA, SPSA.
+\end{itemize}
+
+\subsection{Ansatz}
+\begin{itemize}
+    \item Template for parameterized quantum states.
+    \item Used in VQE, QAOA.
+    \item Tradeoff: expressive vs trainable.
+\end{itemize}
+
+\subsection{Quantum Gates Summary}
+\begin{tabular}{|c|c|c|}
+\hline
+Gate & Matrix & Description \\
+\hline
+X & $\begin{bmatrix} 0 & 1 \\ 1 & 0 \end{bmatrix}$ & Bit-flip (like NOT) \\
+Z & $\begin{bmatrix} 1 & 0 \\ 0 & -1 \end{bmatrix}$ & Phase flip \\
+H & $\frac{1}{\sqrt{2}}\begin{bmatrix} 1 & 1 \\ 1 & -1 \end{bmatrix}$ & Superposition \\
+CNOT & Controlled-X & Entangles 2 qubits \\
+RX($\theta$) & Rotation around X-axis & Parameterized gate \\
+RZ($\theta$) & Rotation around Z-axis & Phase rotation \\
+\hline
+\end{tabular}
+
+\subsection{Quantum vs Classical Parallelism}
+\begin{tabular}{|p{2cm}|p{2.8cm}|p{3cm}|}
+\hline
+ & Classical Threads & Quantum States \\
+\hline
+Concurrency & Independent & Interdependent via entanglement \\
+Memory & Shared/duplicated & Not copyable (no-cloning) \\
+Control & Fully deterministic & Probabilistic outcomes \\
+Scaling & \# of cores & \# of qubits $\Rightarrow 2^n$ states \\
+\hline
+\end{tabular}
+
+
+\subsection{Additional Concepts}
+\begin{itemize}
+    \item \textbf{No-cloning theorem}: You cannot copy arbitrary quantum states.
+    \item \textbf{Quantum decoherence}: Loss of quantum info due to environment.
+    \item \textbf{Bloch Sphere}: Visual representation of a qubit state.
+    \item \textbf{Quantum Speedup}: Algorithms like Grover’s and Shor’s show polynomial or exponential speedup vs classical.
+\end{itemize}
+
+\subsection{Quantum Computing and Parallel Programming (Advanced Linkage)}
+\begin{itemize}
+    \item \textbf{Instruction-Level Parallelism vs Quantum Gates:}  
+    Classical CPUs and GPUs exploit pipelining and concurrency at the instruction level.  
+    Quantum circuits apply multiple gates in parallel to separate qubits (if no control dependencies), exploiting spatial parallelism.
+    
+    \item \textbf{Threading vs Qubit Entanglement:}  
+    Classical threads execute independently or communicate via shared memory.  
+    Entangled qubits are inherently dependent — changing one affects the other instantaneously (non-classical synchronization).
+
+    \item \textbf{Data Parallelism vs Superposition:}  
+    SIMD processes the same operation on multiple data points.  
+    Superposition encodes multiple inputs simultaneously, allowing processing of an exponential number of states.
+
+    \item \textbf{Task Decomposition and Quantum Algorithms:}  
+    In classical parallelism, tasks are decomposed for concurrent execution.  
+    Quantum algorithms (e.g., Grover’s, Shor’s) decompose problems into unitary transformations and oracle queries, using parallel branches in Hilbert space.
+
+    \item \textbf{Synchronization:}  
+    In classical systems, synchronization is explicit via barriers, semaphores, etc.  
+    In quantum systems, synchronization is implicit — entanglement and gate ordering ensure global coherence before measurement.
+    
+    \item \textbf{Parallel Speedup vs Quantum Advantage:}  
+    Classical: Speedup $= \frac{T_{serial}}{T_{parallel}}$ — limited by Amdahl’s Law.  
+    Quantum: Advantage appears when quantum circuits achieve polynomial/exponential gains (e.g., factoring via Shor's).
+
+    \item \textbf{Limitations:}  
+    \begin{itemize}
+        \item Quantum parallelism does not equal classical parallelism — you can't extract all branches due to measurement collapse.
+        \item Decoherence limits the effective “depth” (number of operations) possible without error correction.
+    \end{itemize}
+\end{itemize}
+
+
+\subsection{Quantum Circuit Example}
+\textbf{Below is a simple quantum circuit applying a Hadamard gate followed by a CNOT gate to two qubits:}
+
+\begin{center}
+\begin{quantikz}
+\lstick{$\ket{0}$} & \gate{H} & \ctrl{1} & \qw \\
+\lstick{$\ket{0}$} & \qw      & \targ{}  & \qw
+\end{quantikz}
+\end{center}
+
+\textbf{Explanation:}
+\begin{itemize}
+    \item The Hadamard gate creates a superposition: $\ket{0} \xrightarrow{H} \frac{1}{\sqrt{2}}(\ket{0} + \ket{1})$
+    \item The CNOT gate entangles the qubits: final state is a Bell state $\frac{1}{\sqrt{2}}(\ket{00} + \ket{11})$
+\end{itemize}
+
+\subsection{Quantum Teleportation}
+
+Quantum teleportation transfers an unknown qubit state $\ket{\psi} = \alpha \ket{0} + \beta \ket{1}$ from Alice to Bob using:
+\begin{itemize}
+    \item Entanglement
+    \item Classical communication
+    \item Local quantum operations
+\end{itemize}
+
+\subsection{Circuit}
+\begin{center}
+\begin{quantikz}
+\lstick{$\ket{\psi}$ (Alice)} & \ctrl{1} & \gate{H} & \meter{} & \cw & \cw \\
+\lstick{$\ket{0}$ (Alice)} & \targ{} & \qw & \meter{} & \cw & \cw \\
+\lstick{$\ket{0}$ (Bob)} & \qw & \qw & \qw & \gate{X} & \gate{Z} & \rstick{$\ket{\psi}$} \qw
+\end{quantikz}
+\end{center}
+
+\subsection{Steps}
+\begin{enumerate}
+    \item \textbf{Preparation:} Bob and Alice share an entangled Bell pair $\frac{1}{\sqrt{2}}(\ket{00} + \ket{11})$
+    \item \textbf{Entangling:} Alice applies CNOT and Hadamard to entangle her qubit with the Bell pair
+    \item \textbf{Measurement:} Alice measures both her qubits and sends 2 classical bits to Bob
+    \item \textbf{Correction:} Bob applies conditional $X$ and $Z$ gates to recover the original state $\ket{\psi}$
+\end{enumerate}
+
+\textbf{Note:} No faster-than-light transfer occurs — classical bits are required for recovery.
+
+\subsection{Mathematical Form}
+If $\ket{\psi} = \alpha\ket{0} + \beta\ket{1}$, then final state after Bob's correction is also:
+\[
+\ket{\psi}_{\text{Bob}} = \alpha\ket{0} + \beta\ket{1}
+\]
+
+\subsection{NVIDIA DGX Quantum: Classical-Quantum Integration}
+
+\textbf{NVIDIA DGX Quantum} is a hybrid computing platform that integrates \textbf{GPUs (classical)} and \textbf{QPUs (quantum processors)} to accelerate hybrid quantum-classical workloads.
+
+\begin{itemize}
+    \item Developed in collaboration with \textbf{NVIDIA + Quantum Machines}.
+    \item Combines high-performance \textbf{DGX systems (with GPUs)} and \textbf{OPX+ quantum control systems}.
+    \item Designed to run \textbf{hybrid quantum-classical algorithms}, such as:
+    \begin{itemize}
+        \item \textbf{Variational Quantum Eigensolver (VQE)}
+        \item \textbf{Quantum Approximate Optimization Algorithm (QAOA)}
+    \end{itemize}
+    \item Allows near-\textbf{real-time feedback} between classical optimizers and quantum circuits.
+    \item Uses \textbf{CUDA-Q} programming model to control both classical and quantum components in a unified interface.
+\end{itemize}
+
+\textbf{Analogy:} Think of it like running GPU kernels and quantum kernels side-by-side, where the GPU handles heavy computation and optimization, while the QPU evaluates quantum states and applies gates.
+
+\textbf{Significance:} DGX Quantum bridges the gap between classical parallelism (via GPUs) and quantum parallelism (via superposition + entanglement), enabling scalable quantum-classical algorithms for real-world use.
+
+
+
+
+
+\subsection{Relation of Quantum Computing Topics to Parallel and Distributed Computing (PDC)}
+
+\begin{itemize}
+  \item \textbf{Classical Mechanics Limits}
+
+  Classical mechanics effectively describes macroscopic physical phenomena but fails at atomic and subatomic scales. This breakdown motivated the development of quantum mechanics, which underpins quantum computing.
+
+  \begin{itemize}
+    \item \textbf{Hardware Scaling Limits:} Classical physics imposes constraints on how small and fast classical processors can be, due to thermodynamic limits, heat dissipation, and signal propagation delays.
+    \item \textbf{Communication Constraints:} The finite speed of signal transmission (limited by the speed of light) restricts synchronization and latency in distributed systems.
+    \item \textbf{Motivation for Quantum Computing:} Since classical mechanics limits classical parallelism, quantum computing introduces new forms of parallelism using quantum superposition and entanglement, offering potential exponential speedups in computation.
+  \end{itemize}
+
+  \item \textbf{Photoelectric Effect}
+
+  The photoelectric effect, explained by Einstein, revealed the quantized nature of light as photons, confirming key quantum principles like energy quantization and particle-wave duality.
+
+  \begin{itemize}
+    \item \textbf{Quantum Information Carriers:} Photons serve as qubits in quantum communication channels, essential for distributed quantum computing.
+    \item \textbf{Quantum Parallelism Basis:} The quantization of photons allows quantum states to exist in superpositions, enabling quantum parallelism that differs fundamentally from classical parallelism in PDC.
+    \item \textbf{Distributed Quantum Systems:} Photon-based quantum networks enable interconnection of quantum processors across distances, extending PDC concepts into the quantum domain.
+  \end{itemize}
+\end{itemize}
+
+\noindent
+\textbf{Summary Table:}
+
+\begin{center}
+\begin{tabular}{|p{2cm}||p{5.5cm}|}
+\hline
+\textbf{Topic} & \textbf{Relation to Parallel and Distributed Computing} \\
+\hline
+Classical Mechanics & Physical constraints on classical hardware and communication; motivates quantum computing paradigms to overcome classical parallelism limits. \\
+\hline
+Photoelectric Effect & Demonstrates quantum information carriers (photons), enabling quantum communication and distributed quantum computing architectures. \\
+\hline
+\end{tabular}
+\end{center}
+
+
+\subsection{Comparison Between Classical PDC and Quantum Distributed Computing}
+
+\begin{itemize}
+  \item \textbf{Classical Parallel and Distributed Computing (PDC)}
+  
+  Classical PDC splits large computational tasks across multiple processors or nodes, communicating via classical channels.
+
+  \begin{itemize}
+    \item Tasks are divided and distributed.
+    \item Communication happens by sending bits.
+    \item Computation proceeds by independent or coordinated execution.
+  \end{itemize}
+  
+  \textbf{Classical PDC Pseudocode:}
+  \begin{lstlisting}
+  for each process p in processes:
+      receive task fragment
+      compute local result
+      send local result to master
+  master process:
+      gather all local results
+      combine results into final output
+  \end{lstlisting}
+
+  \item \textbf{Quantum Distributed Computing}
+
+  Quantum distributed computing leverages qubits, entanglement, and quantum communication (often photons) for coordination and computation.
+
+  \begin{itemize}
+    \item Qubits can exist in superposition, enabling quantum parallelism.
+    \item Quantum states can be entangled across nodes, enabling nonlocal correlations.
+    \item Communication uses quantum channels (e.g., photons via fiber optics).
+  \end{itemize}
+
+  \textbf{Quantum Distributed Computing Pseudocode (conceptual):}
+  \begin{lstlisting}
+  initialize entangled qubit pairs between nodes
+  for each quantum node q in quantum_nodes:
+      apply local quantum operations to qubits
+      perform quantum measurements
+      send classical measurement results to coordinator
+  coordinator:
+      apply quantum error correction based on measurement outcomes
+      combine classical info for final quantum output
+  \end{lstlisting}
+
+  \item \textbf{Key Differences:}
+
+  \begin{itemize}
+    \item Classical PDC transfers and computes classical bits; quantum uses qubits with superposition and entanglement.
+    \item Quantum communication can enable protocols like quantum teleportation, impossible classically.
+    \item Quantum distributed computing can solve certain problems exponentially faster (e.g., factoring via Shor’s algorithm) due to quantum parallelism.
+  \end{itemize}
+
+\end{itemize}
